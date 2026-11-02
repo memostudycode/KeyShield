@@ -44,7 +44,7 @@ KeyShield provides **proactive, local prevention** rather than retrospective det
 
 ## Key Features
 
-- **Multi-LLM API Key Recognition** - Detects keys from OpenAI, Anthropic, Google, Cohere, Hugging Face, Mistral, Together AI, Perplexity, and Replicate
+- **Multi-LLM API Key Recognition** - Detects keys from OpenAI, Anthropic, OpenRouter, Groq, xAI, Fireworks AI, Google, Cohere, Hugging Face, Mistral, Together AI, Perplexity, Replicate, and Tavily
 - **Real-Time Desktop Alerts** - Native Windows popup warnings with file path, provider type, and masked secret
 - **Git Pre-Commit Blocking** - Automatically blocks commits containing exposed secrets
 - **Zero Persistence** - No database, no login, never stores or logs your secrets
@@ -99,7 +99,7 @@ Copy-Item .\pre_commit_hook.py .git\hooks\pre-commit
 To verify it, stage a temporary file containing a **fake** key. The commit should be blocked:
 
 ```powershell
-Set-Content -NoNewline .keyshield-hook-test.txt 'OPENAI_API_KEY=sk-12345678901234567890'
+python -c "from pathlib import Path; from secrets import token_urlsafe; Path('.keyshield-hook-test.txt').write_text('OPENAI_API_KEY=' + 'sk-' + token_urlsafe(18))"
 git add -- .keyshield-hook-test.txt
 git commit -m "test KeyShield pre-commit hook"
 ```
@@ -212,3 +212,5 @@ Built for AMD Developer Hackathon : ACT III Hackathon in 2026.
 I got blocked by my own KeyShield hook while committing the demo fake secrets for this project. It works exactly as designed!
 
 ![Fun fact](.assets/Fun%20fact.png)
+
+**False positive issue caused commit block was tackled.**
