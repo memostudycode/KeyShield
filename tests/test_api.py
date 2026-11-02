@@ -51,6 +51,7 @@ def test_list_providers():
     assert "openai" in provider_names
     assert "anthropic" in provider_names
     assert "google" in provider_names
+    assert {"openrouter", "groq", "xai", "fireworks"} <= provider_names
 
 
 def test_check_git_endpoint():

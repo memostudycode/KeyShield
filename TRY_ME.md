@@ -47,9 +47,8 @@ Save any file to trigger scan. Press Ctrl+C to exit.
 
 2. **Create a test file** in your editor:
 ```bash
-# Create test_file.py
-API_KEY = "sk-A1b2C3d4E5f6G7h8I9j0KlMn"
-print("This file contains a fake API key")
+# Generate a source file containing a random fake key for the monitor to detect
+python -c "from pathlib import Path; from secrets import token_urlsafe; Path('test_file.py').write_text('API_KEY = ' + repr('sk-' + token_urlsafe(18)))"
 ```
 
 3. **Save the file**
@@ -80,12 +79,10 @@ Copy-Item .\pre_commit_hook.py .git\hooks\pre-commit
 
 Make sure Python is installed and available on your `PATH`. A virtual environment is not required.
 
-2. **Create a file with secret**:
+2. **Create a file with a generated fake key**:
 
 ```bash
-# Create secret_config.py
-OPENAI_KEY = "sk-A1b2C3d4E5f6G7h8I9j0KlMn"
-GOOGLE_KEY = "AIzaA1b2C3d4E5f6G7h8I9j0KlMn"
+python -c "from pathlib import Path; from secrets import token_urlsafe; Path('secret_config.py').write_text('OPENAI_KEY = ' + repr('sk-' + token_urlsafe(18)) + '\n')"
 ```
 
 3. **Stage the file**:
@@ -142,20 +139,29 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000
 2. **Open browser**: Navigate to `http://localhost:8000`
 
 3. **Test masking**:
-   - Paste text with API key in left box:
+   - To test detection, generate a temporary fake token:
+     ```bash
+     python -c "from secrets import token_urlsafe; print('My API key is ' + 'sk-' + token_urlsafe(18))"
      ```
-     My API key is sk-A1b2C3d4E5f6G7h8I9j0KlMn
+   - Paste the generated line in the left box. Do not use a real API key.
+     ```
+     My API key is sk-<fake-value>
      ```
    - Click "Mask" or see automatic masking
    - Right box shows: `My API key is sk-****`
 
 4. **Test with multiple providers**:
    ```
-   OpenAI: sk-A1b2C3d4E5f6G7h8I9j0KlMn
-   Anthropic: sk-ant-A1b2C3d4E5f6G7h8I9j0KlMn
-   Google: AIzaA1b2C3d4E5f6G7h8I9j0KlMn
-   HuggingFace: hf_A1b2C3d4E5f6G7h8I9j0KlMn
+   OpenAI: sk-<fake-value>
+   Anthropic: sk-ant-<fake-value>
+   OpenRouter: sk-or-v1-<fake-value>
+   Groq: gsk_<fake-value>
+   xAI: xai-<fake-value>
+   Fireworks AI: fw_<fake-value>
+   Google: AIza<fake-value>
+   HuggingFace: hf_<fake-value>
    ```
+   The `<fake-value>` markers are placeholders, not detectable tokens. To test detection, replace them with generated fake values; never use real keys.
    - All should be masked with `****`
 
 5. **Stop server**: Press `Ctrl+C`
@@ -170,7 +176,7 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000
 # Test masking endpoint
 curl -X POST http://localhost:8000/api/mask \
   -H "Content-Type: application/json" \
-  -d '{"text": "key=sk-A1b2C3d4E5f6G7h8I9j0KlMn"}'
+  -d '{"text": "key=sk-<fake-value>"}'
 
 # Expected response:
 # {"masked_text":"key=sk-****","count":1,"findings":[...]}
@@ -187,16 +193,20 @@ curl http://localhost:8000/api/providers
 
 Try these in any test:
 
-- **OpenAI**: `sk-xxxx`
-- **Anthropic**: `sk-ant-xxxx`
-- **Google**: `AIzaxxxx` or `GOOGxxxx`
-- **Cohere**: `cohere-xxxx`
-- **Hugging Face**: `hf_xxxx`
-- **Mistral**: `md-xxxx`
-- **Together**: `together_xxxx`
-- **Perplexity**: `pplx-xxxx`
-- **Replicate**: `r8_xxxx`
-- **Tavily**: `tvly-xxxx`
+- **OpenAI**: `sk-<fake-value>`
+- **Anthropic**: `sk-ant-<fake-value>`
+- **OpenRouter**: `sk-or-v1-<fake-value>`
+- **Groq**: `gsk_<fake-value>`
+- **xAI**: `xai-<fake-value>`
+- **Fireworks AI**: `fw_<fake-value>`
+- **Google**: `AIza<fake-value>` or `GOOG<fake-value>`
+- **Cohere**: `cohere-<fake-value>`
+- **Hugging Face**: `hf_<fake-value>`
+- **Mistral**: `md-<fake-value>`
+- **Together**: `together_<fake-value>`
+- **Perplexity**: `pplx-<fake-value>`
+- **Replicate**: `r8_<fake-value>`
+- **Tavily**: `tvly-<fake-value>`
 
 Note: `xxxx` must be at least 10 characters from `[A-Za-z0-9_-]`
 

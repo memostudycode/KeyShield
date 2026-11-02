@@ -16,8 +16,8 @@ MASK = "****"
 # key. Keeps ordinary words such as "sk-learn" or "task-list" from matching.
 _MIN_BODY_LEN = 10
 
-# Characters allowed inside a key body. Real keys use letters, digits, "_" and
-# "-" (e.g. "sk-proj-...", "sk-ant-api03-...", "tvly-dev-...").
+# Characters allowed inside a key body. Real keys use letters, digits, "_",
+# and "-".
 _BODY = rf"[A-Za-z0-9_\-]{{{_MIN_BODY_LEN},}}"
 
 # Configurable provider patterns. Format: (prefix_pattern, provider_name, display_prefix)
@@ -26,8 +26,16 @@ _BODY = rf"[A-Za-z0-9_\-]{{{_MIN_BODY_LEN},}}"
 _PROVIDER_PATTERNS = [
     # Anthropic Claude (must come before sk-)
     (r"sk-ant-", "anthropic", "sk-ant-"),
+    # OpenRouter (must come before sk-)
+    (r"sk-or-v1-", "openrouter", "sk-or-v1-"),
     # OpenAI
     (r"sk-", "openai", "sk-"),
+    # Groq
+    (r"gsk_", "groq", "gsk_"),
+    # xAI
+    (r"xai-", "xai", "xai-"),
+    # Fireworks AI
+    (r"fw_", "fireworks", "fw_"),
     # Tavily
     (r"tvly-", "tavily", "tvly-"),
     # Google AI / Gemini
@@ -99,6 +107,6 @@ def get_supported_providers() -> list[dict[str, str]]:
     Returns a list of dicts with keys: provider, prefix, example.
     """
     return [
-        {"provider": provider, "prefix": prefix, "example": f"{prefix}{'x' * _MIN_BODY_LEN}"}
+        {"provider": provider, "prefix": prefix, "example": f"{prefix}<example>"}
         for prefix, provider, _ in _PROVIDER_PATTERNS
     ]

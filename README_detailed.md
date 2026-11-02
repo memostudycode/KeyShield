@@ -35,7 +35,7 @@ Most existing secret scanning tools either perform post-commit repository audits
 
 ## Features
 
-- **Multi-LLM API Key Recognition**: Detects API keys from multiple mainstream LLM service providers including OpenAI, Anthropic, Google, Cohere, Hugging Face, Mistral, Together AI, Perplexity, and Replicate
+- **Multi-LLM API Key Recognition**: Detects API keys from OpenAI, Anthropic, OpenRouter, Groq, xAI, Fireworks AI, Google, Cohere, Hugging Face, Mistral, Together AI, Perplexity, Replicate, and Tavily
 - **Real-Time File Monitoring**: Watches file modifications in real-time and alerts when secrets are detected with both terminal output and Windows desktop popup warnings
 - **Git Pre-Commit Hook**: Blocks git commits that contain exposed secrets, preventing accidental uploads to GitHub
 - **Zero Persistence**: No database, no login, and never stores or logs your secrets
@@ -177,12 +177,22 @@ Lists all supported API key providers and their patterns.
   {
     "provider": "openai",
     "prefix": "sk-",
-    "example": "sk-xxxxxxxxxxxxxxxxxx"
+    "example": "sk-<example>"
   },
   {
     "provider": "anthropic",
     "prefix": "sk-ant-",
-    "example": "sk-ant-xxxxxxxxxxxxxxxxxx"
+    "example": "sk-ant-<example>"
+  },
+  {
+    "provider": "openrouter",
+    "prefix": "sk-or-v1-",
+    "example": "sk-or-v1-<example>"
+  },
+  {
+    "provider": "groq",
+    "prefix": "gsk_",
+    "example": "gsk_<example>"
   }
 ]
 ```
@@ -246,6 +256,10 @@ KeyShield uses configurable regex patterns to detect API keys:
 
 - **OpenAI**: `sk-` prefix
 - **Anthropic**: `sk-ant-` prefix
+- **OpenRouter**: `sk-or-v1-` prefix (recognized before the generic `sk-` rule)
+- **Groq**: `gsk_` prefix
+- **xAI**: `xai-` prefix
+- **Fireworks AI**: `fw_` prefix
 - **Tavily**: `tvly-` prefix
 - **Google AI/Gemini**: `AIza` or `GOOG` prefix
 - **Cohere**: `cohere-` prefix
@@ -415,3 +429,5 @@ Built for AMD Developer Hackathon : ACT III Hackathon in 2026.
 I got blocked by my own KeyShield hook while committing the demo fake secrets for this project. It works exactly as designed!
 
 ![Fun fact](.assets/Fun%20fact.png)
+
+**False positive issue caused commit block was tackled.**

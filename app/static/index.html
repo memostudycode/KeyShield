@@ -30,12 +30,12 @@
 <body>
 <main>
   <h1><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" style="vertical-align:-3px"><path fill="#22c55e" d="M12 2 4 5v6c0 5 3.4 9.7 8 11 4.6-1.3 8-6 8-11V5l-8-3z"/></svg> KeyShield</h1>
-  <p class="sub">Paste text below. API keys starting with <code>sk-</code> or <code>tvly-</code> are masked as <code>****</code>. Nothing is stored.</p>
+  <p class="sub">Paste text below. Recognized API keys are masked as <code>****</code>. Nothing is stored.</p>
 
   <div class="grid">
     <div>
       <label for="input">Input</label>
-      <textarea id="input" spellcheck="false" placeholder="e.g. OPENAI_API_KEY=sk-...  TAVILY_API_KEY=tvly-..."></textarea>
+      <textarea id="input" spellcheck="false" placeholder="e.g. OPENAI_API_KEY=sk-...  GROQ_API_KEY=gsk_..."></textarea>
     </div>
     <div>
       <label for="output">Output (masked)</label>
@@ -75,6 +75,10 @@
     input.value =
       "# .env\n" +
       "OPENAI_API_KEY=" + "sk-" + "proj-" + fakeBody(32) + "\n" +
+      "OPENROUTER_API_KEY=" + "sk-or-v1-" + fakeBody(32) + "\n" +
+      "GROQ_API_KEY=" + "gsk_" + fakeBody(32) + "\n" +
+      "XAI_API_KEY=" + "xai-" + fakeBody(32) + "\n" +
+      "FIREWORKS_API_KEY=" + "fw_" + fakeBody(32) + "\n" +
       "TAVILY_API_KEY=" + "tvly-" + fakeBody(32) + "\n\n" +
       "We use scikit-learn (sk-learn) for the risk-assessment model.\n";
     setStatus("Sample loaded (fake keys).");

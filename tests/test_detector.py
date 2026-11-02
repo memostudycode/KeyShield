@@ -8,6 +8,10 @@ from app.detector import MASK, get_supported_providers, scan
 
 SK = "sk-"
 SK_ANT = "sk-ant-"
+OPENROUTER = "sk-or-v1-"
+GROQ = "gsk_"
+XAI = "xai-"
+FIREWORKS = "fw_"
 TVLY = "tvly-"
 GOOGLE = "AIza"
 GOOGLE_ALT = "GOOG"
@@ -84,6 +88,30 @@ def test_masks_anthropic_key():
     assert findings[0].type == "anthropic"
 
 
+def test_masks_openrouter_key_before_generic_sk_prefix():
+    masked, findings = scan(f"{OPENROUTER}{BODY}")
+    assert masked == f"{OPENROUTER}{MASK}"
+    assert findings[0].type == "openrouter"
+
+
+def test_masks_groq_key():
+    masked, findings = scan(f"{GROQ}{BODY}")
+    assert masked == f"{GROQ}{MASK}"
+    assert findings[0].type == "groq"
+
+
+def test_masks_xai_key():
+    masked, findings = scan(f"{XAI}{BODY}")
+    assert masked == f"{XAI}{MASK}"
+    assert findings[0].type == "xai"
+
+
+def test_masks_fireworks_key():
+    masked, findings = scan(f"{FIREWORKS}{BODY}")
+    assert masked == f"{FIREWORKS}{MASK}"
+    assert findings[0].type == "fireworks"
+
+
 def test_masks_google_key():
     masked, findings = scan(f"{GOOGLE}{BODY}")
     assert masked == f"{GOOGLE}{MASK}"
@@ -147,3 +175,5 @@ def test_get_supported_providers():
     assert "anthropic" in provider_names
     assert "google" in provider_names
     assert "cohere" in provider_names
+    assert {"openrouter", "groq", "xai", "fireworks"} <= provider_names
+    assert all(not scan(provider["example"])[1] for provider in providers)
