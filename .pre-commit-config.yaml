@@ -1,0 +1,9 @@
+repos:
+  - repo: local
+    hooks:
+      - id: keyshield
+        name: KeyShield staged-secret scan
+        entry: python pre_commit_hook.py
+        language: system
+        pass_filenames: false
+        stages: [pre-commit]

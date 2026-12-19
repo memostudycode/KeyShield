@@ -17,7 +17,7 @@
 
 ## Description
 
-Lightweight local security tool that prevents API key leakage by monitoring file changes in real-time and blocking git commits containing exposed secrets.
+Lightweight local security tool that warns about API-like values in changed files and can block commits containing secrets in staged Git content.
 
 ## Technology & Category Tags
 
@@ -37,15 +37,15 @@ Individual AI developers face significant security risks with API key management
 
 KeyShield provides **proactive, local prevention** rather than retrospective detection:
 
-- **Layer 1: Real-Time File Monitor** - Runs quietly in the background, dynamically watching file modifications. When LLM API keys are detected, it immediately triggers a native desktop warning popup.
-- **Layer 2: Git Pre-Commit Hook** - Final barrier that blocks git commits containing exposed secrets, preventing accidental uploads to GitHub.
+- **File Monitor** - Watches files and displays a warning when a recognized key pattern is found. It does not block edits, pushes, or uploads.
+- **Git Pre-Commit Hook** - Blocks a commit when recognized key patterns occur in staged file content.
 
 **Key principle**: KeyShield only scans file content and never records or monitors keyboard input.
 
 ## Key Features
 
 - **Multi-LLM API Key Recognition** - Detects keys from OpenAI, Anthropic, OpenRouter, Groq, xAI, Fireworks AI, Google, Cohere, Hugging Face, Mistral, Together AI, Perplexity, Replicate, and Tavily
-- **Real-Time Desktop Alerts** - Native Windows popup warnings with file path, provider type, and masked secret
+- **File-Monitor Alerts** - Terminal and native Windows popup warnings with file path, provider type, and masked secret
 - **Git Pre-Commit Blocking** - Automatically blocks commits containing exposed secrets
 - **Zero Persistence** - No database, no login, never stores or logs your secrets
 - **Lightweight & Fast** - Minimal dependencies, instant detection on file save
@@ -82,24 +82,30 @@ pip install -r requirements.txt
 python -m app.monitor
 ```
 
-The monitor will watch all files in the current directory and subdirectories. When you save a file containing an API key, you'll see an immediate desktop popup warning.
+The monitor watches source files under the current directory, excluding common generated and dependency directories. It warns on file saves and atomic replacements; it does not prevent the change.
 
 
 ### Install and Test the Git Pre-Commit Hook
 
-The hook uses the Python interpreter available to Git; a virtual environment is not required. Make sure Python is installed and available on your `PATH`.
-
-In PowerShell, from the repository root, install the hook:
+Install KeyShield into the Python environment that Git will use. A virtual environment is optional:
 
 ```powershell
+python -m pip install --user .
+```
+
+In the repository where you want protection, install the hook. Set `$KeyShieldPath`
+to the KeyShield source checkout if the target repository is different:
+
+```powershell
+$KeyShieldPath = "C:\path\to\KeyShield"
 New-Item -ItemType Directory -Force .git\hooks | Out-Null
-Copy-Item .\pre_commit_hook.py .git\hooks\pre-commit
+Copy-Item "$KeyShieldPath\pre_commit_hook.py" .git\hooks\pre-commit
 ```
 
 To verify it, stage a temporary file containing a **fake** key. The commit should be blocked:
 
 ```powershell
-python -c "from pathlib import Path; from secrets import token_urlsafe; Path('.keyshield-hook-test.txt').write_text('OPENAI_API_KEY=' + 'sk-' + token_urlsafe(18))"
+python -c "from pathlib import Path; from secrets import token_urlsafe; Path('.keyshield-hook-test.txt').write_text('OPENAI_API_KEY=' + 'sk-' + token_urlsafe(18) + 'A1')"
 git add -- .keyshield-hook-test.txt
 git commit -m "test KeyShield pre-commit hook"
 ```
@@ -119,9 +125,9 @@ Now every `git commit` will be automatically scanned for secrets before proceedi
 
 **Platform:** Local deployment (FastAPI + uvicorn)
 
-**Access:** Run `uvicorn app.main:app --host 0.0.0.0 --port 8000` and open `http://localhost:8000`
+**Access:** Run `uvicorn app.main:app --host 127.0.0.1 --port 8000` and open `http://127.0.0.1:8000`
 
-The web UI allows manual text masking and provides API endpoints for integration.
+The web UI sends pasted text to the local FastAPI process for masking. By default, the service listens only on this computer.
 
 ---
 
@@ -141,7 +147,7 @@ The web UI allows manual text masking and provides API endpoints for integration
 ### KeyShield's Unique Selling Proposition
 
 1. **Proactive vs Reactive**: Detects secrets before they leave local environment
-2. **Zero Infrastructure**: Runs entirely on local machine, no cloud services
+2. **Local Operation**: Runs on the local machine and requires no cloud service
 3. **Immediate Feedback**: Desktop popups provide instant awareness
 4. **Privacy-First**: No keyboard logging, zero persistence
 5. **Developer-Friendly**: Simple setup, minimal dependencies
@@ -169,7 +175,7 @@ The web UI allows manual text masking and provides API endpoints for integration
 ## Security & Privacy
 
 - **Zero Persistence**: Secrets are never stored, logged, or cached
-- **Client-Side Only**: All detection happens in memory on your machine
+- **Local Processing**: The browser sends text to the local FastAPI process; the app does not persist requests
 - **No Keyboard Logging**: Only scans file content, never monitors input
 - **Masked Output**: API responses only return masked values
 
@@ -178,7 +184,8 @@ The web UI allows manual text masking and provides API endpoints for integration
 - Hackathon MVP prototype
 - Currently optimized for Windows (tkinter popups)
 - Only detects known API key patterns
-- Manual intervention required to actually mask files in place
+- The monitor warns only; the pre-commit hook blocks commits only when installed
+- Manual intervention is required to mask files in place
 
 ## Documentation
 

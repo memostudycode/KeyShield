@@ -1,11 +1,23 @@
 """Unit tests for the monitor module."""
 
+import subprocess
 import tempfile
 from pathlib import Path
 
-from app.monitor import check_file_for_secrets, is_risky_command, SecretFinding
+from watchdog.events import FileCreatedEvent, FileMovedEvent
+
+from app.monitor import (
+    SecretFileHandler,
+    check_file_for_secrets,
+    check_git_staged_files,
+    scan_current_directory,
+    SecretFinding,
+)
+import app.monitor as monitor
 
 BODY = "A1b2C3d4E5f6G7h8I9j0KlMn"  # 24 chars, clearly fake
+GOOGLE_BODY = "A1b2C3d4E5f6G7h8I9j0KlMnOpQrStUvWxY"  # 35 chars, fake
+ANTHROPIC_BODY = (GOOGLE_BODY * 3)[:93] + "AA"
 
 
 def test_check_file_with_secrets():
@@ -34,7 +46,7 @@ def test_check_file_without_secrets():
 
     try:
         secrets = check_file_for_secrets(temp_path)
-        assert len(secrets) == 0
+        assert secrets == []
     finally:
         Path(temp_path).unlink()
 
@@ -43,8 +55,8 @@ def test_check_file_with_multiple_providers():
     """Test detection of multiple provider keys in one file."""
     content = f"""
 OPENAI_KEY = 'sk-{BODY}'
-ANTHROPIC_KEY = 'sk-ant-{BODY}'
-GOOGLE_KEY = 'AIza{BODY}'
+ANTHROPIC_KEY = 'sk-ant-api03-{ANTHROPIC_BODY}'
+GOOGLE_KEY = 'AIza{GOOGLE_BODY}'
 """
     with tempfile.NamedTemporaryFile(mode="w", suffix=".py", delete=False) as f:
         f.write(content)
@@ -71,28 +83,89 @@ def test_check_binary_file():
 
     try:
         secrets = check_file_for_secrets(temp_path)
-        assert len(secrets) == 0
+        assert secrets is None
     finally:
         Path(temp_path).unlink()
 
 
-def test_is_risky_command():
-    """Test detection of risky commands."""
-    assert is_risky_command("git push origin main")
-    assert is_risky_command("git upload-pack")
-    assert is_risky_command("scp file.txt user@host:/path")
-    assert is_risky_command("rsync -av src/ dest/")
-    assert is_risky_command("curl -X POST https://api.example.com")
-    assert is_risky_command("wget https://example.com/file")
+def test_oversized_file_is_skipped_with_warning(tmp_path, capsys):
+    target = tmp_path / "large.py"
+    target.write_bytes((f"sk-{BODY}" + "a" * (2 * 1024 * 1024)).encode())
+
+    assert check_file_for_secrets(str(target)) is None
+    assert "Skipped oversized file" in capsys.readouterr().err
 
 
-def test_is_risky_command_negative():
-    """Test that safe commands are not flagged."""
-    assert not is_risky_command("git status")
-    assert not is_risky_command("git add .")
-    assert not is_risky_command("git commit -m 'test'")
-    assert not is_risky_command("python script.py")
-    assert not is_risky_command("npm install")
+def test_git_monitor_scans_staged_blob_with_non_ascii_path(tmp_path):
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    target = tmp_path / "café.py"
+    target.write_text(f"API_KEY = 'sk-{BODY}'\n", encoding="utf-8")
+    subprocess.run(["git", "add", "--", "café.py"], cwd=tmp_path, check=True)
+    target.write_text("API_KEY = 'clean working tree'\n", encoding="utf-8")
+
+    context = check_git_staged_files(tmp_path)
+
+    assert context is not None
+    assert context.affected_files == {"café.py"}
+    assert context.secrets_found[0].masked_value == "sk-****"
+
+
+def test_scan_includes_untracked_source_files_in_git_repository(tmp_path):
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    source = tmp_path / "sample.py"
+    source.write_text(f"API_KEY = 'sk-{BODY}'", encoding="utf-8")
+
+    context = scan_current_directory(tmp_path)
+
+    assert context is not None
+    assert context.secrets_found[0].provider == "openai"
+
+
+def test_scan_excludes_build_and_virtual_environment_directories(tmp_path):
+    excluded = tmp_path / "node_modules" / "vendor.py"
+    excluded.parent.mkdir()
+    excluded.write_text(f"API_KEY = 'sk-{BODY}'", encoding="utf-8")
+
+    assert scan_current_directory(tmp_path) is None
+
+
+def test_directory_scan_reports_time_limit_as_incomplete(tmp_path, monkeypatch):
+    source = tmp_path / "sample.py"
+    source.write_text("print('safe')", encoding="utf-8")
+    ticks = iter([0.0, 31.0])
+    monkeypatch.setattr(monitor.time, "monotonic", lambda: next(ticks))
+
+    context = scan_current_directory(tmp_path)
+
+    assert context is not None
+    assert any("time limit reached" in path for path in context.skipped_files)
+
+
+def test_file_handler_scans_created_and_atomically_moved_files(tmp_path):
+    seen = []
+    handler = SecretFileHandler(seen.append, tmp_path)
+    created = tmp_path / "created.py"
+    created.write_text(f"API_KEY = 'sk-{BODY}'", encoding="utf-8")
+    handler.on_created(FileCreatedEvent(str(created)))
+
+    moved = tmp_path / "moved.py"
+    moved.write_text(f"API_KEY = 'sk-{BODY}'", encoding="utf-8")
+    handler.on_moved(FileMovedEvent(str(tmp_path / "temporary"), str(moved)))
+
+    assert len(seen) == 2
+
+
+def test_git_monitor_skips_staged_deletions(tmp_path):
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "config", "user.email", "test@example.invalid"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "config", "user.name", "KeyShield Test"], cwd=tmp_path, check=True)
+    target = tmp_path / "deleted.py"
+    target.write_text("print('safe')\n", encoding="utf-8")
+    subprocess.run(["git", "add", "deleted.py"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-m", "add file", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "rm", "-q", "deleted.py"], cwd=tmp_path, check=True)
+
+    assert check_git_staged_files(tmp_path) is None
 
 
 def test_secret_finding_dataclass():

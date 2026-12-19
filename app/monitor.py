@@ -1,44 +1,63 @@
-"""Real-time file operation monitoring for KeyShield.
-
-Watches for risky operations (git push, uploads) that may expose secrets
-and displays warnings when API keys are detected in affected files.
-"""
+"""Local file monitoring and Git index scans for KeyShield."""
 
 from __future__ import annotations
 
 import os
-import subprocess
+import queue
 import sys
-import threading
+import time
 import tkinter as tk
-from tkinter import messagebox
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
+from tkinter import messagebox
+from typing import Callable
 
-from app.detector import scan
+from keyshield.detector import scan_file
+from keyshield.git_index import read_staged_files
 
-# Import watchdog only when needed (for file watching)
-# This allows the module to be imported without watchdog for testing
 try:
+    from watchdog.events import FileSystemEvent, FileSystemEventHandler
     from watchdog.observers import Observer
-    from watchdog.events import FileSystemEventHandler
-    WATCHDOG_AVAILABLE = True
 except ImportError:
     WATCHDOG_AVAILABLE = False
+else:
+    WATCHDOG_AVAILABLE = True
 
-# Risky commands that may expose secrets
-RISKY_COMMANDS = ["git push", "git upload", "scp", "rsync", "curl", "wget"]
+
+EXCLUDED_DIRECTORIES = {
+    ".git",
+    ".hg",
+    ".svn",
+    ".venv",
+    "venv",
+    "__pycache__",
+    ".pytest_cache",
+    ".ruff_cache",
+    ".mypy_cache",
+    ".tox",
+    ".cache",
+    "node_modules",
+    "build",
+    "dist",
+    ".next",
+    "coverage",
+}
+MAX_MONITORED_FILE_BYTES = 2 * 1024 * 1024
+MAX_DIRECTORY_SCAN_SECONDS = 30
+_SCAN_EXTENSIONS = {
+    ".py", ".js", ".ts", ".java", ".go", ".rs",
+    ".json", ".yaml", ".yml", ".toml", ".ini", ".cfg",
+}
 
 
-@dataclass
+@dataclass(frozen=True)
 class SecretFinding:
     """Represents a secret found in a file."""
 
     file_path: str
     provider: str
     masked_value: str
-    line_number: Optional[int] = None
+    line_number: int | None = None
 
 
 @dataclass
@@ -48,246 +67,251 @@ class WarningContext:
     operation: str
     secrets_found: list[SecretFinding]
     affected_files: set[str]
+    skipped_files: list[str] = field(default_factory=list)
 
 
-def show_desktop_popup(finding: SecretFinding) -> None:
-    """Display native Windows desktop warning popup using tkinter.
-
-    Shows warning title, full file path, secret provider type, and masked secret key.
-    Runs in a separate thread to avoid blocking the file monitor.
-    """
-    def _show_popup():
-        try:
-            # Create a hidden root window
-            root = tk.Tk()
-            root.withdraw()  # Hide the main window
-
-            # Build the warning message
-            message = (
-                f"File: {finding.file_path}\n"
-                f"Provider: {finding.provider}\n"
-                f"Masked Secret: {finding.masked_value}"
-            )
-
-            # Show warning popup
-            messagebox.showwarning(
-                title="KeyShield Security Alert",
-                message=message,
-                parent=root
-            )
-
-            # Clean up
-            root.destroy()
-        except Exception as e:
-            # If tkinter fails (e.g., no display), fall back to terminal
-            print(f"\n[Popup Error] Could not show desktop popup: {e}", file=sys.stderr)
-            print(f"Secret detected in {finding.file_path}: {finding.provider} {finding.masked_value}", file=sys.stderr)
-
-    # Run popup in a separate thread (non-daemon to ensure it completes)
-    popup_thread = threading.Thread(target=_show_popup, daemon=False)
-    popup_thread.start()
+def _findings_in_text(file_path: str, content: str) -> list[SecretFinding]:
+    _, findings = scan_file(content)
+    return [
+        SecretFinding(file_path=file_path, provider=finding.type, masked_value=finding.masked)
+        for finding in findings
+    ]
 
 
-def check_file_for_secrets(file_path: str) -> list[SecretFinding]:
-    """Scan a single file for API secrets.
-
-    Returns list of SecretFinding objects if secrets are found.
-    """
+def check_file_for_secrets(file_path: str) -> list[SecretFinding] | None:
+    """Scan a small text file, skipping binary and oversized files explicitly."""
+    if Path(file_path).is_symlink():
+        return None
     try:
-        with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
-            content = f.read()
-    except (IOError, UnicodeDecodeError):
-        return []
+        with open(file_path, "rb") as source:
+            content = source.read(MAX_MONITORED_FILE_BYTES + 1)
+    except OSError as exc:
+        print(f"[KeyShield] Could not read {file_path!r}: {exc}", file=sys.stderr)
+        return None
 
-    masked_text, findings = scan(content)
-
-    if not findings:
-        return []
-
-    results = []
-    for finding in findings:
-        results.append(
-            SecretFinding(
-                file_path=file_path,
-                provider=finding.type,
-                masked_value=finding.masked,
-            )
+    if len(content) > MAX_MONITORED_FILE_BYTES:
+        print(
+            f"[KeyShield] Skipped oversized file ({len(content)}+ bytes): {file_path}",
+            file=sys.stderr,
         )
+        return None
+    if b"\0" in content:
+        return None
+    return _findings_in_text(file_path, content.decode("utf-8", errors="replace"))
 
-    return results
+
+def _is_text_blob(content: bytes) -> bool:
+    return b"\0" not in content
 
 
-def check_git_staged_files() -> WarningContext | None:
-    """Check git staged files for secrets before push.
+def check_git_staged_files(
+    root: str | os.PathLike[str] | None = None,
+) -> WarningContext | None:
+    """Scan staged blobs from the Git index, not their working-tree counterparts."""
+    repo_root = Path(root or Path.cwd()).resolve()
+    all_secrets: list[SecretFinding] = []
+    affected_files: set[str] = set()
+    skipped_files: list[str] = []
 
-    Returns WarningContext if secrets are found, None otherwise.
-    """
-    try:
-        # Get list of staged files
-        result = subprocess.run(
-            ["git", "diff", "--cached", "--name-only"],
-            capture_output=True,
-            text=True,
-            check=False,
+    for file_path, content in read_staged_files(repo_root):
+        if not _is_text_blob(content):
+            skipped_files.append(file_path)
+            continue
+        secrets = _findings_in_text(
+            str(Path(file_path)) if Path(file_path).is_absolute() else file_path,
+            content.decode("utf-8", errors="replace"),
         )
-        if result.returncode != 0:
-            return None
+        if secrets:
+            all_secrets.extend(secrets)
+            affected_files.add(file_path)
 
-        staged_files = [f.strip() for f in result.stdout.splitlines() if f.strip()]
-        if not staged_files:
-            return None
-
-        all_secrets = []
-        affected_files = set()
-
-        for file_path in staged_files:
-            full_path = os.path.join(os.getcwd(), file_path)
-            if os.path.isfile(full_path):
-                secrets = check_file_for_secrets(full_path)
-                if secrets:
-                    all_secrets.extend(secrets)
-                    affected_files.add(file_path)
-
-        if all_secrets:
-            return WarningContext(
-                operation="git push",
-                secrets_found=all_secrets,
-                affected_files=affected_files,
-            )
-
-    except (subprocess.SubprocessError, FileNotFoundError):
-        pass
-
+    if all_secrets or skipped_files:
+        return WarningContext("git commit", all_secrets, affected_files, skipped_files)
     return None
 
 
 def display_warning_box(context: WarningContext) -> None:
-    """Display a prominent warning box in the terminal."""
+    """Display a terminal warning for findings in staged content."""
     print("\n" + "=" * 70, file=sys.stderr)
     print("KEYSHIELD SECURITY WARNING", file=sys.stderr)
     print("=" * 70, file=sys.stderr)
-    print(f"\nRISKY OPERATION DETECTED: {context.operation}", file=sys.stderr)
-    print(f"Secret keys found in {len(context.affected_files)} file(s)\n", file=sys.stderr)
-
-    print("AFFECTED FILES:", file=sys.stderr)
-    for file_path in context.affected_files:
-        print(f"  - {file_path}", file=sys.stderr)
-
-    print("\nSECRETS DETECTED:", file=sys.stderr)
+    print(f"\nSecrets found in {len(context.affected_files)} staged file(s)\n", file=sys.stderr)
     for secret in context.secrets_found:
-        print(f"  - {secret.provider}: {secret.masked_value} in {secret.file_path}", file=sys.stderr)
-
-    print("\nLEAKAGE RISK:", file=sys.stderr)
-    print("  These API keys will be exposed if you proceed with this operation.", file=sys.stderr)
-    print("  This could lead to unauthorized access to your accounts.")
-
-    print("\nYOUR OPTIONS:", file=sys.stderr)
-    print("  1. View secrets - Use KeyShield web UI to see full details")
-    print("  2. Auto-mask - Run: keyshield mask <file_path>")
-    print("  3. Abort - Cancel the operation manually (Ctrl+C)")
-    print("\n" + "=" * 70 + "\n", file=sys.stderr)
+        print(
+            f"  - {secret.provider}: {secret.masked_value} in {secret.file_path}",
+            file=sys.stderr,
+        )
+    if context.skipped_files:
+        print("\nFiles not scanned (binary, oversized, or unreadable):", file=sys.stderr)
+        for file_path in context.skipped_files:
+            print(f"  - {file_path!r}", file=sys.stderr)
+    print("\nRemove or mask the secret, stage the corrected file, and retry.\n", file=sys.stderr)
 
 
-def pre_push_hook() -> int:
-    """Git pre-push hook to check for secrets.
-
-    Returns 0 to allow push, 1 to block (if configured to block).
-    Currently this only warns and always returns 0 (non-blocking).
-    """
-    context = check_git_staged_files()
-    if context:
-        display_warning_box(context)
-        # Non-blocking: always allow the operation
-        return 0
-    return 0
-
-
-def is_risky_command(command_line: str) -> bool:
-    """Check if a command line contains risky operations."""
-    command_lower = command_line.lower()
-    return any(risky in command_lower for risky in RISKY_COMMANDS)
-
-
-def scan_current_directory() -> WarningContext | None:
-    """Scan all files in current directory for secrets.
-
-    Returns WarningContext if secrets are found, None otherwise.
-    """
+def _is_excluded(path: Path, root: Path) -> bool:
     try:
-        result = subprocess.run(
-            ["git", "ls-files"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if result.returncode != 0:
-            return None
+        relative = path.relative_to(root)
+    except ValueError:
+        return True
+    return any(part.lower() in EXCLUDED_DIRECTORIES for part in relative.parts)
 
-        tracked_files = [f.strip() for f in result.stdout.splitlines() if f.strip()]
-    except (subprocess.SubprocessError, FileNotFoundError):
-        # Not a git repo, scan common source files
-        tracked_files = []
-        for ext in [".py", ".js", ".ts", ".java", ".go", ".rs", ".env", ".json", ".yaml", ".yml"]:
-            tracked_files.extend(str(p) for p in Path(".").rglob(f"*{ext}"))
 
-    all_secrets = []
-    affected_files = set()
+def scan_current_directory(
+    root: str | os.PathLike[str] | None = None,
+) -> WarningContext | None:
+    """Scan source files under the selected root, including untracked files."""
+    scan_root = Path(root or Path.cwd()).resolve()
+    skipped_files: list[str] = []
 
-    for file_path in tracked_files:
-        if os.path.isfile(file_path):
-            secrets = check_file_for_secrets(file_path)
-            if secrets:
-                all_secrets.extend(secrets)
-                affected_files.add(file_path)
+    def report_walk_error(exc: OSError) -> None:
+        path = str(exc.filename or scan_root)
+        skipped_files.append(path)
+        print(f"[KeyShield] Could not scan directory {path!r}: {exc}", file=sys.stderr)
 
-    if all_secrets:
-        return WarningContext(
-            operation="directory scan",
-            secrets_found=all_secrets,
-            affected_files=affected_files,
-        )
+    def source_files():
+        for current, directories, filenames in os.walk(scan_root, onerror=report_walk_error):
+            directories[:] = [
+                name for name in directories if name.lower() not in EXCLUDED_DIRECTORIES
+            ]
+            for name in filenames:
+                if (
+                    name == ".env"
+                    or name.startswith(".env.")
+                    or Path(name).suffix.lower() in _SCAN_EXTENSIONS
+                ):
+                    yield Path(current) / name
 
+    all_secrets: list[SecretFinding] = []
+    affected_files: set[str] = set()
+    deadline = time.monotonic() + MAX_DIRECTORY_SCAN_SECONDS
+    for path in source_files():
+        if time.monotonic() >= deadline:
+            skipped_files.append(f"{scan_root} (directory scan time limit reached)")
+            break
+        if _is_excluded(path, scan_root) or not path.is_file():
+            continue
+        secrets = check_file_for_secrets(str(path))
+        if secrets is None:
+            skipped_files.append(str(path))
+            continue
+        if secrets:
+            all_secrets.extend(secrets)
+            affected_files.add(str(path))
+
+    if all_secrets or skipped_files:
+        return WarningContext("directory scan", all_secrets, affected_files, skipped_files)
     return None
+
+
+class _PopupDispatcher:
+    """Present batched findings from the Tk main thread with simple throttling."""
+
+    def __init__(self, root: tk.Tk) -> None:
+        self.root = root
+        self.pending: queue.Queue[SecretFinding] = queue.Queue()
+        self.last_shown: dict[tuple[str, str, str], float] = {}
+        self.root.after(200, self._show_pending)
+
+    def enqueue(self, findings: list[SecretFinding]) -> None:
+        for finding in findings:
+            self.pending.put(finding)
+
+    def _show_pending(self) -> None:
+        current_time = time.monotonic()
+        self.last_shown = {
+            key: timestamp
+            for key, timestamp in self.last_shown.items()
+            if current_time - timestamp < 30
+        }
+        fresh: list[SecretFinding] = []
+        while True:
+            try:
+                finding = self.pending.get_nowait()
+            except queue.Empty:
+                break
+            key = (finding.file_path, finding.provider, finding.masked_value)
+            if current_time - self.last_shown.get(key, 0) >= 30:
+                fresh.append(finding)
+                self.last_shown[key] = current_time
+
+        if fresh:
+            lines = [
+                f"{finding.file_path}: {finding.provider} {finding.masked_value}"
+                for finding in fresh
+            ]
+            try:
+                messagebox.showwarning(
+                    title="KeyShield Security Alert",
+                    message="Secret-like values detected:\n\n" + "\n".join(lines),
+                    parent=self.root,
+                )
+            except tk.TclError as exc:
+                print(f"[KeyShield] Could not display desktop warning: {exc}", file=sys.stderr)
+        self.root.after(200, self._show_pending)
+
 
 if WATCHDOG_AVAILABLE:
     class SecretFileHandler(FileSystemEventHandler):
-        def on_modified(self, event):
-            if event.is_directory or event.src_path.endswith((".tmp", ".cache", ".pyc")):
-                return
-            file_path = event.src_path
-            findings = check_file_for_secrets(file_path)
-            if findings:
-                # Original terminal log output (unchanged)
-                print(f"\nKEYSHIELD ALERT: Secret detected in modified file!")
-                print(f"File Path: {file_path}")
-                for item in findings:
-                    print(f"Type: {item.provider} | Masked Secret: {item.masked_value}")
+        def __init__(self, callback: Callable[[list[SecretFinding]], None], root: Path) -> None:
+            self.callback = callback
+            self.root = root
 
-                # Show desktop popup for each secret found
+        def _scan_path(self, raw_path: str) -> None:
+            path = Path(raw_path)
+            if _is_excluded(path, self.root):
+                return
+            findings = check_file_for_secrets(str(path))
+            if findings:
+                print(f"\nKEYSHIELD ALERT: Secret detected in {path}")
                 for finding in findings:
-                    show_desktop_popup(finding)
+                    print(f"Type: {finding.provider} | Masked Secret: {finding.masked_value}")
+                self.callback(findings)
+
+        def on_modified(self, event: FileSystemEvent) -> None:
+            if not event.is_directory:
+                self._scan_path(event.src_path)
+
+        def on_created(self, event: FileSystemEvent) -> None:
+            if not event.is_directory:
+                self._scan_path(event.src_path)
+
+        def on_moved(self, event: FileSystemEvent) -> None:
+            if not event.is_directory:
+                self._scan_path(event.dest_path)
+
+
+def main() -> int:
+    """Watch the selected directory and show batched desktop notifications."""
+    if not WATCHDOG_AVAILABLE:
+        print("Error: watchdog is required. Install KeyShield with its dependencies.", file=sys.stderr)
+        return 1
+
+    root_path = Path.cwd().resolve()
+    try:
+        root = tk.Tk()
+    except tk.TclError as exc:
+        print(f"[KeyShield] Could not initialize desktop notifications: {exc}", file=sys.stderr)
+        return 1
+
+    root.withdraw()
+    dispatcher = _PopupDispatcher(root)
+    observer = Observer()
+    observer.schedule(SecretFileHandler(dispatcher.enqueue, root_path), str(root_path), recursive=True)
+    observer.start()
+    print("KeyShield file monitor started.", flush=True)
+    print(f"Watching: {root_path}", flush=True)
+    print("Press Ctrl+C to exit.", flush=True)
+
+    try:
+        root.mainloop()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        observer.stop()
+        observer.join()
+        root.destroy()
+    return 0
 
 
 if __name__ == "__main__":
-    if not WATCHDOG_AVAILABLE:
-        print("Error: watchdog package is required for file monitoring")
-        print("Install it with: pip install watchdog")
-        sys.exit(1)
-
-    path = os.getcwd()
-    event_handler = SecretFileHandler()
-    observer = Observer()
-    observer.schedule(event_handler, path, recursive=True)
-    observer.start()
-    print(f"KeyShield dynamic monitor started", flush=True)
-    print(f"Watching directory: {path}", flush=True)
-    print("Save any file to trigger scan. Press Ctrl+C to exit.\n", flush=True)
-
-    try:
-        while observer.is_alive():
-            observer.join(1)
-    except KeyboardInterrupt:
-        observer.stop()
-    finally:
-        observer.join()
-
+    raise SystemExit(main())

@@ -2,7 +2,7 @@
 
 # KeyShield
 
-KeyShield is a local secret/API key safeguard tool designed to detect exposed LLM API keys in source code, mask secrets, and prevent unintended secret leakage before users push or upload code to public platforms.
+KeyShield is a local tool that detects known API-key patterns in source text, masks values pasted into its UI, and can block commits when its pre-commit hook is installed. It does not block pushes or uploads.
 
 ![Easy: to use](https://img.shields.io/badge/Easy-to%20use-yellow?style=flat-square) ![API Keys: protection](https://img.shields.io/badge/API%20Keys-protection-red?style=flat-square&color=pink) ![Python: 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue?style=flat-square&logo=python) ![Feature: Pop-up & Terminal Warning](https://img.shields.io/badge/Feature-Pop--up%20%26%20Terminal%20Warning-purple?style=flat-square) ![GUI: Tkinter](https://img.shields.io/badge/GUI-Tkinter-green?style=flat-square)
 
@@ -19,7 +19,7 @@ KeyShield is a local secret/API key safeguard tool designed to detect exposed LL
 
 ## Current Situation
 
-For individual AI developers working with large language models, API keys are critical and sensitive credentials. At present, most tooling around secret credentials falls into two broad categories, alongside other risky utilities.
+For individual AI developers working with large language models, API keys are critical and sensitive credentials. KeyShield provides a local file warning and an optional Git pre-commit check.
 
 The first category consists of post-hoc scanning tools. They only inspect code repositories after files have been committed and pushed online. These tools work purely as remediation measures rather than preventive safeguards. They cannot intercept risks at the source, on the developer's local machine, before code upload happens. By the time the scan finds exposed keys, the credentials may already have been harvested.
 
@@ -27,19 +27,19 @@ The second category of tools is built to verify whether leaked API credentials r
 
 There are very few lightweight solutions that run locally and continuously monitor file changes while coding, without invasive keyboard logging.
 
-KeyShield addresses this gap with proactive protection. After users install and activate KeyShield on their local computer, the service runs quietly in the background to dynamically monitor file modifications. When LLM API keys are detected inside edited files, a native desktop warning popup will trigger immediately. It alerts developers before they attempt to commit or push code, blocking accidental secret leakage at the source. Importantly, KeyShield only scans file content and never records or monitors keyboard input.
+KeyShield watches local file changes and warns when known key patterns are detected. The monitor is advisory: it does not block commits, pushes, or uploads. The separate pre-commit hook blocks commits when a known pattern occurs in the staged Git blob. KeyShield scans file content and does not record or monitor keyboard input.
 
 ## Competitive Differentiation
 
-Most existing secret scanning tools either perform post-commit repository audits, work as server-side API authentication middleware, or require users to manually trigger scans via CLI commands. Some other related programs are built to steal API keys, introducing extra risks. KeyShield differentiates itself by running as a lightweight persistent background monitor on the developer's local machine. It dynamically watches file changes in real time. When LLM API keys are detected in modified files, it immediately triggers a native desktop warning popup, alerting users before secrets are committed and pushed. It focuses on proactive local prevention rather than retrospective detection after leakage.
+KeyShield is a lightweight local file monitor with a separate pre-commit check. File-monitor alerts are advisory; the pre-commit hook only checks the index content included in a commit.
 
 ## Features
 
 - **Multi-LLM API Key Recognition**: Detects API keys from OpenAI, Anthropic, OpenRouter, Groq, xAI, Fireworks AI, Google, Cohere, Hugging Face, Mistral, Together AI, Perplexity, Replicate, and Tavily
-- **Real-Time File Monitoring**: Watches file modifications in real-time and alerts when secrets are detected with both terminal output and Windows desktop popup warnings
-- **Git Pre-Commit Hook**: Blocks git commits that contain exposed secrets, preventing accidental uploads to GitHub
+- **File Monitoring**: Watches common source files and warns about recognized key patterns
+- **Git Pre-Commit Hook**: Blocks commits when recognized patterns occur in staged file content
 - **Zero Persistence**: No database, no login, and never stores or logs your secrets
-- **Configurable Patterns**: Easy to add new provider key rules via pattern configuration
+- **Provider Patterns**: Provider patterns are maintained in the detector source; they are not user-configurable
 
 ## Installation
 
@@ -67,7 +67,7 @@ pip install -r requirements.txt
 python -m app.monitor
 ```
 
-The monitor will watch all files in the current directory and subdirectories. When you save a file containing an API key, you'll see an immediate desktop popup warning.
+The monitor watches source files under the current directory and warns when it finds a recognized key pattern.
 
 ### Install Git Pre-Commit Hook
 
@@ -81,10 +81,10 @@ Now every `git commit` will be automatically scanned for secrets before proceedi
 ### Manual Text Masking (Optional)
 
 ```bash
-uvicorn app.main:app --host 0.0.0.0 --port 8000
+uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Open `http://localhost:8000` in a browser to manually paste and mask text. The web UI provides an input box on the left and displays the masked output on the right.
+Open `http://127.0.0.1:8000` in a browser to manually paste and mask text. The web UI provides an input box on the left and displays the masked output on the right.
 
 ## Running Results
 
@@ -107,11 +107,13 @@ python -m app.monitor
 ```
 
 The monitor will:
-- Watch all files in the current directory and subdirectories
-- Scan files when they are modified
+- Watch files under the current directory, excluding common generated/dependency directories
+- Scan files when they are modified, created, or moved into place
 - Display alerts in the terminal when secrets are detected
 - Show Windows desktop popup warnings with file path, provider, and masked secret
 - Continue running until you press Ctrl+C
+
+The monitor warns only. It does not block file saves, commits, pushes, or uploads.
 
 ## Git Pre-Commit Hook Setup
 
@@ -134,7 +136,7 @@ The pre-commit hook will:
 - Display terminal error details and Windows popup warnings
 - Allow the commit only after secrets are removed or masked
 
-**Note:** The hook script needs Python installed and accessible from the command line. It also requires the KeyShield dependencies to be installed in your Python environment.
+**Note:** Install KeyShield into the Python environment used by Git before copying the hook. For another repository, copy `pre_commit_hook.py` from the KeyShield checkout. It reads staged blobs from the index, not working-tree copies.
 
 ## API Endpoints
 
@@ -165,7 +167,7 @@ Masks API keys in the provided text.
 }
 ```
 
-The response never contains the raw secret. Inputs over 100,000 characters get a `422` error.
+Successful responses contain masked values only. Validation errors omit submitted input. Inputs over 100,000 characters get a `422` error.
 
 ### GET /api/providers
 
@@ -181,8 +183,8 @@ Lists all supported API key providers and their patterns.
   },
   {
     "provider": "anthropic",
-    "prefix": "sk-ant-",
-    "example": "sk-ant-<example>"
+    "prefix": "sk-ant-api03-",
+    "example": "sk-ant-api03-<example>"
   },
   {
     "provider": "openrouter",
@@ -199,7 +201,7 @@ Lists all supported API key providers and their patterns.
 
 ### GET /api/monitor/git
 
-Checks git staged files for secrets before push.
+Checks staged Git blobs for secrets before commit.
 
 **Response (safe):**
 ```json
@@ -244,26 +246,28 @@ Health check endpoint.
 
 ## Detection Rules
 
-KeyShield uses configurable regex patterns to detect API keys:
+KeyShield uses source-maintained regex patterns to detect API keys:
 
-- Each provider has a specific prefix pattern (e.g., `sk-` for OpenAI, `AIza` for Google)
-- The prefix must be followed by **at least 10** characters from `[A-Za-z0-9_-]`
-- The prefix must start a token (prevents false positives like `risk-assessment`)
-- Short words like `sk-learn` are left alone
-- New providers can be added by extending the `_PROVIDER_PATTERNS` list in `app/detector.py`
+- General provider patterns require a recognized prefix followed by at least 20 alphanumeric characters with estimated Shannon entropy of at least 3.5 bits per character
+- Anthropic API keys must match the documented `sk-ant-api03-` format; Google AI/Gemini keys use a 35-character body, and Hugging Face tokens use a 34-character alphanumeric body
+- Cohere keys are unprefixed 40-character values and are detected only when associated with a `cohere` or `CO_API_KEY` assignment
+- Payload boundaries are enforced, so hyphenated prose such as `sk-learn-is-great-tool` is not treated as a key
+- These rules reduce common false positives but cannot identify every credential or distinguish every random-looking identifier; use an independent scanner before publishing sensitive repositories
+- `# keyshield:ignore` suppresses findings on that file line; use it only for reviewed, intentionally key-shaped examples
+- New provider patterns require changing the detector source
 
 ## Supported Providers
 
-- **OpenAI**: `sk-` prefix
-- **Anthropic**: `sk-ant-` prefix
+- **OpenAI**: `sk-` and `sk-proj-` prefixes
+- **Anthropic**: validated `sk-ant-api03-` format
 - **OpenRouter**: `sk-or-v1-` prefix (recognized before the generic `sk-` rule)
 - **Groq**: `gsk_` prefix
 - **xAI**: `xai-` prefix
 - **Fireworks AI**: `fw_` prefix
 - **Tavily**: `tvly-` prefix
-- **Google AI/Gemini**: `AIza` or `GOOG` prefix
-- **Cohere**: `cohere-` prefix
-- **Hugging Face**: `hf_` prefix
+- **Google AI/Gemini**: `AIza` followed by exactly 35 key characters
+- **Cohere**: 40-character alphanumeric value in a `cohere` or `CO_API_KEY` assignment
+- **Hugging Face**: `hf_` followed by exactly 34 alphanumeric characters
 - **Mistral AI**: `md-` prefix
 - **Together AI**: `together_` prefix
 - **Perplexity**: `pplx-` prefix
@@ -271,14 +275,14 @@ KeyShield uses configurable regex patterns to detect API keys:
 
 ## Monitoring System
 
-KeyShield provides two layers of secret protection:
+KeyShield provides a file-monitor warning and an optional commit check:
 
-### Layer 1: Real-Time File Monitor
-The background file monitor watches for file modifications:
+### File Monitor (advisory)
+The background file monitor watches for file changes:
 
 **How it works:**
-- Monitors all files in the current directory and subdirectories
-- Scans files immediately when they are saved/modified
+- Monitors source files under the current directory, excluding common generated/dependency directories
+- Scans files when modified, created, or moved into place
 - Displays alerts in the terminal when secrets are detected
 - Shows Windows desktop popup warnings with:
   - Warning title
@@ -291,12 +295,12 @@ The background file monitor watches for file modifications:
 python -m app.monitor
 ```
 
-### Layer 2: Git Pre-Commit Hook
-The pre-commit hook provides final protection before pushing to remote repositories:
+### Git Pre-Commit Hook
+The pre-commit hook checks content that will be included in a commit:
 
 **How it works:**
 - Automatically triggers before every `git commit`
-- Scans all staged files for API secrets
+- Reads and scans staged Git blobs, including files with non-ASCII names
 - Blocks the commit if secrets are found
 - Displays terminal error details
 - Shows Windows desktop popup warnings
@@ -308,7 +312,8 @@ cp pre_commit_hook.py .git/hooks/pre-commit
 chmod +x .git/hooks/pre-commit  # Linux/Mac only
 ```
 
-**Note:** The pre-commit hook is the final barrier that prevents accidental secret uploads to GitHub or other remote repositories.
+**Note:** The hook blocks commits, not pushes. Install it separately in every repository where you want it to run.
+Binary staged files are skipped and reported; review those files separately if they could contain credentials.
 
 ## Testing
 
@@ -341,9 +346,9 @@ pre_commit_hook.py       # Git pre-commit hook script
 
 ## Technical Details
 
-### Detector Module (`app/detector.py`)
+### Detector Module (`keyshield/detector.py`)
 - Pure functions with no I/O for easy testing
-- Configurable provider patterns for extensibility
+- Source-maintained provider patterns
 - Returns masked text and findings with original text offsets
 - Never includes raw secrets in output
 
@@ -372,32 +377,27 @@ pre_commit_hook.py       # Git pre-commit hook script
 ## Security Considerations
 
 - **Zero Persistence**: Secrets are never stored, logged, or cached
-- **Client-Side Processing**: All detection happens in memory
+- **Local Processing**: The web UI sends text to the local FastAPI process, which does not persist request content
 - **Masked Output**: API responses only return masked values
 - **Input Validation**: Maximum input size of 100,000 characters
-- **Two-Layer Protection**: Real-time monitoring + git pre-commit hook
+- **Advisory Monitor**: The file monitor warns; only the pre-commit hook blocks commits
 
 ## Limitations
 
 - This is a hackathon MVP prototype
-- Monitoring is based on file system events (not full syscall interception)
+- Monitoring is based on file-system events (not full syscall interception)
+- Detection uses known patterns and is not a substitute for an independent secret scanner
 - Only detects known API key patterns
 - False positives possible with code that looks like keys
 - Manual intervention required to actually mask files in place
 - Desktop popups require tkinter (built-in on most Python installations)
 - Currently optimized for Windows (Linux/Mac popup support planned)
+- The monitor skips binary files and files larger than 2 MiB
+- A directory scan stops after 30 seconds and reports an incomplete result if files remain
 
 ## Future Enhancements
 
 - Add more provider patterns as needed
-- Implement actual file in-place masking
-- Support for custom user-defined patterns
-- Configuration file for monitor settings
-- Cross-platform desktop notifications (Linux/Mac support)
-- Integration with CI/CD pipelines
-
-- Add more provider patterns as needed
-- Implement actual file in-place masking
 - Support for custom user-defined patterns
 - Configuration file for monitor settings
 - Cross-platform desktop notifications (Linux/Mac support)

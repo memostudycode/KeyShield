@@ -2,21 +2,37 @@
 
 from __future__ import annotations
 
+import os
+from dataclasses import asdict
 from pathlib import Path
 
-from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
-from app.detector import get_supported_providers, scan
+from keyshield.detector import get_supported_providers, scan
+from keyshield.git_index import GitIndexError
 from app.monitor import check_git_staged_files, scan_current_directory
 
 # Large enough for pasted logs/configs, small enough to stop abuse of a demo box.
 MAX_INPUT_CHARS = 100_000
 
 STATIC_DIR = Path(__file__).parent / "static"
+SCAN_ROOT = Path(
+    os.environ.get("KEYSHIELD_SCAN_ROOT", Path(__file__).resolve().parent.parent)
+).resolve()
 
 app = FastAPI(title="KeyShield", version="0.1.0")
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_handler(
+    _request: Request,
+    _exc: RequestValidationError,
+) -> JSONResponse:
+    """Return a generic validation error without reflecting submitted input."""
+    return JSONResponse(status_code=422, content={"detail": "Invalid request."})
 
 
 class MaskRequest(BaseModel):
@@ -53,7 +69,7 @@ class WarningContextOut(BaseModel):
     operation: str
     secrets_found: list[SecretFindingOut]
     affected_files: list[str]
-
+    skipped_files: list[str] = Field(default_factory=list)
 
 
 @app.get("/", include_in_schema=False)
@@ -73,7 +89,7 @@ def mask(req: MaskRequest) -> MaskResponse:
     return MaskResponse(
         masked_text=masked_text,
         count=len(findings),
-        findings=[FindingOut(**f.__dict__) for f in findings],
+        findings=[FindingOut(**asdict(f)) for f in findings],
     )
 
 
@@ -86,13 +102,17 @@ def list_providers() -> list[ProviderInfo]:
 
 @app.get("/api/monitor/git", response_model=WarningContextOut | dict)
 def check_git() -> dict:
-    """Check git staged files for secrets before push."""
-    context = check_git_staged_files()
+    """Check staged Git blobs for secrets before commit."""
+    try:
+        context = check_git_staged_files(SCAN_ROOT)
+    except GitIndexError as exc:
+        raise HTTPException(status_code=503, detail="Could not read the Git index.") from exc
     if context:
         return WarningContextOut(
             operation=context.operation,
-            secrets_found=[SecretFindingOut(**s.__dict__) for s in context.secrets_found],
-            affected_files=list(context.affected_files),
+            secrets_found=[SecretFindingOut(**asdict(s)) for s in context.secrets_found],
+            affected_files=sorted(context.affected_files),
+            skipped_files=sorted(context.skipped_files),
         )
     return {"status": "safe", "message": "No secrets found in staged files"}
 
@@ -100,11 +120,12 @@ def check_git() -> dict:
 @app.get("/api/monitor/scan", response_model=WarningContextOut | dict)
 def scan_directory() -> dict:
     """Scan current directory for secrets."""
-    context = scan_current_directory()
+    context = scan_current_directory(SCAN_ROOT)
     if context:
         return WarningContextOut(
             operation=context.operation,
-            secrets_found=[SecretFindingOut(**s.__dict__) for s in context.secrets_found],
-            affected_files=list(context.affected_files),
+            secrets_found=[SecretFindingOut(**asdict(s)) for s in context.secrets_found],
+            affected_files=sorted(context.affected_files),
+            skipped_files=sorted(context.skipped_files),
         )
     return {"status": "safe", "message": "No secrets found in directory"}
