@@ -29,7 +29,7 @@ Lightweight local security tool that warns about API-like values in changed file
 
 Individual AI developers face significant security risks with API key management:
 
-- **Post-hoc scanning tools** only detect secrets after they've been committed and pushed online - by then, credentials may already be harvested
+- **Post-hoc scans** can find exposed secrets only after a commit or push, when credentials may already have been accessible
 - **Credential theft tools** in the wild can rapidly scrape, validate, and misuse exposed keys from public repositories
 - **No lightweight local solutions** exist that continuously monitor file changes without invasive keyboard logging
 
@@ -44,11 +44,20 @@ KeyShield provides **proactive, local prevention** rather than retrospective det
 
 ## Key Features
 
-- **Multi-LLM API Key Recognition** - Detects keys from OpenAI, Anthropic, OpenRouter, Groq, xAI, Fireworks AI, Google, Cohere, Hugging Face, Mistral, Together AI, Perplexity, Replicate, and Tavily
+- **Known API-Key Pattern Recognition** - Checks patterns associated with OpenAI, Anthropic, OpenRouter, Groq, xAI, Fireworks AI, Google, Cohere, Hugging Face, Mistral, Together AI, Perplexity, Replicate, and Tavily
 - **File-Monitor Alerts** - Terminal and native Windows popup warnings with file path, provider type, and masked secret
 - **Git Pre-Commit Blocking** - Automatically blocks commits containing exposed secrets
 - **Zero Persistence** - No database, no login, never stores or logs your secrets
 - **Lightweight & Fast** - Minimal dependencies, instant detection on file save
+
+### Detection Scope
+
+KeyShield recognizes specific token shapes; it is not a universal credential scanner.
+
+- Most provider-prefix patterns require a 20-character-or-longer alphanumeric body with estimated Shannon entropy of at least 3.5 bits per character.
+- Provider-specific checks include Anthropic's `sk-ant-api03-` format, Google's 35-character `AIza` body, Hugging Face's 34-character `hf_` body, and 40-character Cohere values in a `cohere` or `CO_API_KEY` assignment.
+- Token boundaries prevent hyphenated prose such as `sk-learn-is-great-tool` from being treated as a key.
+- These heuristics can miss new or unusual credentials and may flag random-looking identifiers. See [README_detailed.md](README_detailed.md) for format details.
 
 ---
 
@@ -119,7 +128,9 @@ git add -u -- .keyshield-hook-test.txt
 
 Do not use a real API key for this test.
 
-Now every `git commit` will be automatically scanned for secrets before proceeding.
+Commits in the target repository are scanned when the hook is installed and KeyShield
+is available in the Python environment that Git invokes. The hook checks staged
+content and blocks only recognized patterns.
 
 ### Demo Application
 
@@ -146,7 +157,7 @@ The web UI sends pasted text to the local FastAPI process for masking. By defaul
 
 ### KeyShield's Unique Selling Proposition
 
-1. **Proactive vs Reactive**: Detects secrets before they leave local environment
+1. **Proactive vs Reactive**: Can flag recognized patterns in local files or staged content before a commit
 2. **Local Operation**: Runs on the local machine and requires no cloud service
 3. **Immediate Feedback**: Desktop popups provide instant awareness
 4. **Privacy-First**: No keyboard logging, zero persistence
@@ -161,7 +172,7 @@ The web UI sends pasted text to the local FastAPI process for masking. By defaul
 - **CI/CD Integration**: GitHub Actions, GitLab CI, Jenkins plugins
 
 ### Impact Potential
-- **Security Impact**: Reduce API key leakage incidents by 80% for individual developers
+- **Security Impact**: Improve early awareness of supported API-key patterns for individual developers
 - **Developer Productivity**: Eliminate remediation time spent on leaked credentials
 - **Open Source Community**: Foster a security-first culture in AI development
 - **Educational Value**: Raise awareness about secret management best practices
@@ -183,7 +194,7 @@ The web UI sends pasted text to the local FastAPI process for masking. By defaul
 
 - Hackathon MVP prototype
 - Currently optimized for Windows (tkinter popups)
-- Only detects known API key patterns
+- Detects known API-key patterns using heuristics; it is not a guarantee that every credential will be found
 - The monitor warns only; the pre-commit hook blocks commits only when installed
 - Manual intervention is required to mask files in place
 
