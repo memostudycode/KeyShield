@@ -68,7 +68,7 @@
     const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
     let s = "";
     for (let i = 0; i < n; i++) s += chars[Math.floor(Math.random() * chars.length)];
-    return s;
+    return "1" + s.slice(1);
   }
 
   document.getElementById("sampleBtn").addEventListener("click", () => {
@@ -80,6 +80,7 @@
       "XAI_API_KEY=" + "xai-" + fakeBody(32) + "\n" +
       "FIREWORKS_API_KEY=" + "fw_" + fakeBody(32) + "\n" +
       "TAVILY_API_KEY=" + "tvly-" + fakeBody(32) + "\n\n" +
+      "GOOGLE_API_KEY=" + "AIza" + fakeBody(35) + "\n\n" +
       "We use scikit-learn (sk-learn) for the risk-assessment model.\n";
     setStatus("Sample loaded (fake keys).");
   });

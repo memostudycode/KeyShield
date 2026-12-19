@@ -37,8 +37,14 @@ def test_rejects_missing_text():
 
 
 def test_rejects_oversized_input():
-    res = client.post("/api/mask", json={"text": "a" * (MAX_INPUT_CHARS + 1)})
+    secret = "sk-SECRETSECRET1234"
+    res = client.post(
+        "/api/mask",
+        json={"text": secret + " a" * (MAX_INPUT_CHARS + 1)},
+    )
     assert res.status_code == 422
+    assert secret not in res.text
+    assert res.json()["detail"] == "Invalid request."
 
 
 def test_list_providers():

@@ -1,175 +1,120 @@
 #!/usr/bin/env python3
-"""Git pre-commit hook for KeyShield.
+"""Git pre-commit hook that scans the exact staged blobs."""
 
-This script is installed as a git pre-commit hook to block commits that
-contain exposed API keys. It scans all staged files and aborts the commit
-if secrets are detected.
-
-To install: cp pre_commit_hook.py .git/hooks/pre-commit
-Make it executable: chmod +x .git/hooks/pre-commit
-"""
+from __future__ import annotations
 
 import os
 import subprocess
 import sys
-import tkinter as tk
-from tkinter import messagebox
+from pathlib import Path
 
-# Add the working-tree root to the path so the hook can import app modules.
-try:
-    result = subprocess.run(
-        ["git", "rev-parse", "--show-toplevel"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-except OSError as exc:
-    print(f"[KeyShield] Could not locate the Git repository: {exc}", file=sys.stderr)
-    sys.exit(1)
 
-if result.returncode != 0 or not result.stdout.strip():
-    detail = result.stderr.strip() or "Git did not return a repository root."
-    print(f"[KeyShield] Could not locate the Git repository: {detail}", file=sys.stderr)
-    sys.exit(1)
-
-project_root = result.stdout.strip()
-sys.path.insert(0, project_root)
-
-from app.detector import scan
-
-def show_desktop_popup(file_path: str, provider: str, masked_value: str) -> None:
-    """Display native Windows desktop warning popup using tkinter."""
-    try:
-        # Create a Python script to show the popup
-        popup_script = f"""
+_POPUP_SCRIPT = """\
+import sys
 import tkinter as tk
 from tkinter import messagebox
 
 root = tk.Tk()
 root.withdraw()
-message = (
-    f"Git commit blocked!\\n\\n"
-    f"File: {file_path}\\n"
-    f"Provider: {provider}\\n"
-    f"Masked Secret: {masked_value}\\n\\n"
-    f"Please remove the secret before committing."
-)
 messagebox.showwarning(
     title="KeyShield Pre-Commit Alert",
-    message=message,
-    parent=root
+    message=sys.argv[1],
+    parent=root,
 )
 root.destroy()
 """
-        # Run the popup script in a separate process
-        subprocess.Popen(
-            [sys.executable, "-c", popup_script],
-            creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
-        )
-    except Exception as e:
-        print(f"[Popup Error] Could not show desktop popup: {e}", file=sys.stderr)
 
 
-def check_file_for_secrets(file_path: str) -> list[dict]:
-    """Scan a single file for API secrets.
+def _repository_root() -> Path:
+    result = subprocess.run(
+        ["git", "rev-parse", "--show-toplevel"],
+        capture_output=True,
+        check=False,
+        timeout=10,
+    )
+    if result.returncode or not result.stdout.strip():
+        detail = result.stderr.decode(errors="replace").strip()
+        raise RuntimeError(detail or "Git did not return a repository root.")
+    return Path(os.fsdecode(result.stdout.rstrip(b"\r\n"))).resolve()
 
-    Returns list of dicts with secret details.
-    """
+
+def _show_popup(message: str) -> None:
     try:
-        with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
-            content = f.read()
-    except (IOError, UnicodeDecodeError):
-        return []
-
-    masked_text, findings = scan(content)
-
-    if not findings:
-        return []
-
-    results = []
-    for finding in findings:
-        results.append({
-            "file_path": file_path,
-            "provider": finding.type,
-            "masked_value": finding.masked,
-            "start": finding.start,
-            "end": finding.end,
-        })
-
-    return results
+        subprocess.Popen(
+            [sys.executable, "-c", _POPUP_SCRIPT, message],
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except OSError as exc:
+        print(f"[KeyShield] Could not show desktop warning: {exc}", file=sys.stderr)
 
 
 def main() -> int:
-    """Main pre-commit hook function.
-
-    Returns 0 to allow commit, 1 to block commit.
-    """
-    # Get list of staged files
     try:
-        result = subprocess.run(
-            ["git", "diff", "--cached", "--name-only"],
-            capture_output=True,
-            text=True,
-            check=False,
+        root = _repository_root()
+        # Prefer the source checkout when the hook is used from KeyShield itself;
+        # for another repository, resolve the installed package from site-packages.
+        if (root / "keyshield" / "__init__.py").is_file():
+            sys.path.insert(0, str(root))
+        else:
+            sys.path.append(str(root))
+        from keyshield.detector import scan_file
+        from keyshield.git_index import GitIndexError, read_staged_files
+    except (ImportError, OSError, RuntimeError, subprocess.SubprocessError) as exc:
+        print(
+            "[KeyShield] Hook could not load its scanner. Install KeyShield into "
+            f"the Python environment used by Git. Details: {exc}",
+            file=sys.stderr,
         )
-        if result.returncode != 0:
-            # Not a git repo or no staged files, allow commit
-            return 0
-
-        staged_files = [f.strip() for f in result.stdout.splitlines() if f.strip()]
-        if not staged_files:
-            return 0
-
-    except (subprocess.SubprocessError, FileNotFoundError):
-        return 0
-
-    # Check each staged file for secrets
-    all_secrets = []
-    affected_files = set()
-
-    for file_path in staged_files:
-        full_path = os.path.join(os.getcwd(), file_path)
-        if os.path.isfile(full_path):
-            secrets = check_file_for_secrets(full_path)
-            if secrets:
-                all_secrets.extend(secrets)
-                affected_files.add(file_path)
-
-    # If secrets found, block commit and show warnings
-    if all_secrets:
-        print("\n" + "=" * 70, file=sys.stderr)
-        print("KEYSHIELD PRE-COMMIT HOOK", file=sys.stderr)
-        print("=" * 70, file=sys.stderr)
-        print(f"\nCOMMIT BLOCKED: Secrets detected in {len(affected_files)} file(s)\n", file=sys.stderr)
-
-        print("AFFECTED FILES:", file=sys.stderr)
-        for file_path in affected_files:
-            print(f"  - {file_path}", file=sys.stderr)
-
-        print("\nSECRETS DETECTED:", file=sys.stderr)
-        for secret in all_secrets:
-            print(f"  - {secret['provider']}: {secret['masked_value']} in {secret['file_path']}", file=sys.stderr)
-
-        print("\nACTION REQUIRED:", file=sys.stderr)
-        print("  1. Remove or mask the secrets in the affected files")
-        print("  2. Stage the fixed files again")
-        print("  3. Retry the commit")
-        print("\n" + "=" * 70 + "\n", file=sys.stderr)
-
-        # Show desktop popup for each secret
-        for secret in all_secrets:
-            show_desktop_popup(
-                file_path=secret['file_path'],
-                provider=secret['provider'],
-                masked_value=secret['masked_value']
-            )
-
-        # Block the commit
         return 1
 
-    # No secrets found, allow commit
-    return 0
+    try:
+        staged_files = read_staged_files(root)
+    except GitIndexError as exc:
+        print(f"[KeyShield] Could not scan staged content: {exc}", file=sys.stderr)
+        return 1
+
+    findings: list[tuple[str, str, str]] = []
+    skipped_binary: list[str] = []
+    for path, content in staged_files:
+        if b"\0" in content:
+            skipped_binary.append(path)
+            continue
+        _, file_findings = scan_file(content.decode("utf-8", errors="replace"))
+        findings.extend((path, finding.type, finding.masked) for finding in file_findings)
+
+    if not findings:
+        if skipped_binary:
+            print(
+                "[KeyShield] Warning: binary staged files were not scanned: "
+                + ", ".join(repr(path) for path in sorted(skipped_binary)),
+                file=sys.stderr,
+            )
+        return 0
+
+    files = sorted({path for path, _, _ in findings})
+    print("\n" + "=" * 70, file=sys.stderr)
+    print("KEYSHIELD PRE-COMMIT HOOK", file=sys.stderr)
+    print("=" * 70, file=sys.stderr)
+    print(f"\nCOMMIT BLOCKED: secrets detected in {len(files)} staged file(s)\n", file=sys.stderr)
+    for path in files:
+        print(f"  - {path!r}", file=sys.stderr)
+    print("\nSECRETS DETECTED:", file=sys.stderr)
+    for path, provider, masked in findings:
+        print(f"  - {provider}: {masked} in {path!r}", file=sys.stderr)
+    print("\nRemove or mask the secrets, stage the corrected files, and retry.\n", file=sys.stderr)
+    if skipped_binary:
+        print(
+            "[KeyShield] Binary staged files were not scanned: "
+            + ", ".join(repr(path) for path in sorted(skipped_binary)),
+            file=sys.stderr,
+        )
+    if os.environ.get("KEYSHIELD_NO_POPUP") != "1":
+        _show_popup(
+            "Commit blocked. Secret-like values were found in:\n\n"
+            + "\n".join(f"{path}: {provider} {masked}" for path, provider, masked in findings)
+        )
+    return 1
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())

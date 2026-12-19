@@ -8,7 +8,7 @@ All secret keys and credentails shown in demos are **FAKE TEST VALUES ONLY**.
 
 ## Prerequisites
 
-- Python 3.8 or higher installed
+- Python 3.10 or higher installed
 - Git installed (for pre-commit hook test)
 
 ## Venv setup (for Task 1,3,4)
@@ -48,7 +48,7 @@ Save any file to trigger scan. Press Ctrl+C to exit.
 2. **Create a test file** in your editor:
 ```bash
 # Generate a source file containing a random fake key for the monitor to detect
-python -c "from pathlib import Path; from secrets import token_urlsafe; Path('test_file.py').write_text('API_KEY = ' + repr('sk-' + token_urlsafe(18)))"
+python -c "from pathlib import Path; from secrets import token_urlsafe; Path('test_file.py').write_text('API_KEY = ' + repr('sk-' + token_urlsafe(18) + 'A1'))"
 ```
 
 3. **Save the file**
@@ -82,7 +82,7 @@ Make sure Python is installed and available on your `PATH`. A virtual environmen
 2. **Create a file with a generated fake key**:
 
 ```bash
-python -c "from pathlib import Path; from secrets import token_urlsafe; Path('secret_config.py').write_text('OPENAI_KEY = ' + repr('sk-' + token_urlsafe(18)) + '\n')"
+python -c "from pathlib import Path; from secrets import token_urlsafe; Path('secret_config.py').write_text('OPENAI_KEY = ' + repr('sk-' + token_urlsafe(18) + 'A1') + '\n')"
 ```
 
 3. **Stage the file**:
@@ -133,15 +133,15 @@ git reset --soft HEAD~1
 
 1. **Start the web server**:
 ```bash
-uvicorn app.main:app --host 0.0.0.0 --port 8000
+uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-2. **Open browser**: Navigate to `http://localhost:8000`
+2. **Open browser**: Navigate to `http://127.0.0.1:8000`
 
 3. **Test masking**:
    - To test detection, generate a temporary fake token:
      ```bash
-     python -c "from secrets import token_urlsafe; print('My API key is ' + 'sk-' + token_urlsafe(18))"
+     python -c "from secrets import token_urlsafe; print('My API key is ' + 'sk-' + token_urlsafe(18) + 'A1')"
      ```
    - Paste the generated line in the left box. Do not use a real API key.
      ```
@@ -153,7 +153,7 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000
 4. **Test with multiple providers**:
    ```
    OpenAI: sk-<fake-value>
-   Anthropic: sk-ant-<fake-value>
+   Anthropic: sk-ant-api03-<fake-value>
    OpenRouter: sk-or-v1-<fake-value>
    Groq: gsk_<fake-value>
    xAI: xai-<fake-value>
@@ -194,21 +194,21 @@ curl http://localhost:8000/api/providers
 Try these in any test:
 
 - **OpenAI**: `sk-<fake-value>`
-- **Anthropic**: `sk-ant-<fake-value>`
+- **Anthropic**: `sk-ant-api03-` plus the documented 93-character body and `AA` suffix
 - **OpenRouter**: `sk-or-v1-<fake-value>`
 - **Groq**: `gsk_<fake-value>`
 - **xAI**: `xai-<fake-value>`
 - **Fireworks AI**: `fw_<fake-value>`
-- **Google**: `AIza<fake-value>` or `GOOG<fake-value>`
-- **Cohere**: `cohere-<fake-value>`
-- **Hugging Face**: `hf_<fake-value>`
+- **Google**: `AIza` followed by exactly 35 fake characters
+- **Cohere**: a 40-character value assigned to `CO_API_KEY` (or in a `cohere` key assignment)
+- **Hugging Face**: `hf_` plus exactly 34 alphanumeric characters
 - **Mistral**: `md-<fake-value>`
 - **Together**: `together_<fake-value>`
 - **Perplexity**: `pplx-<fake-value>`
 - **Replicate**: `r8_<fake-value>`
 - **Tavily**: `tvly-<fake-value>`
 
-Note: `xxxx` must be at least 10 characters from `[A-Za-z0-9_-]`
+Note: General fake key bodies must be at least 20 characters and contain a digit. Google AI key bodies must be exactly 35 characters.
 
 ---
 

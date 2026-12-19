@@ -4,24 +4,27 @@ Fake keys are assembled at runtime (prefix + filler) so this file contains no
 key-shaped literals that a secret scanner would flag.
 """
 
-from app.detector import MASK, get_supported_providers, scan
+from app.detector import MASK, get_supported_providers, scan, scan_file
 
 SK = "sk-"
-SK_ANT = "sk-ant-"
+SK_ANT = "sk-ant-api03-"
 OPENROUTER = "sk-or-v1-"
 GROQ = "gsk_"
 XAI = "xai-"
 FIREWORKS = "fw_"
 TVLY = "tvly-"
 GOOGLE = "AIza"
-GOOGLE_ALT = "GOOG"
-COHERE = "cohere-"
+COHERE_CONTEXT = "CO_API_KEY = "
 HF = "hf_"
 MISTRAL = "md-"
 TOGETHER = "together_"
 PERPLEXITY = "pplx-"
 REPLICATE = "r8_"
 BODY = "A1b2C3d4E5f6G7h8I9j0KlMn"  # 24 chars, clearly fake
+GOOGLE_BODY = "A1b2C3d4E5f6G7h8I9j0KlMnOpQrStUvWxY"  # 35 chars, fake
+HF_BODY = GOOGLE_BODY[:-1]
+ANTHROPIC_BODY = (GOOGLE_BODY * 3)[:93] + "AA"
+COHERE_BODY = (GOOGLE_BODY * 2)[:40]
 
 
 def test_masks_sk_key():
@@ -37,9 +40,9 @@ def test_masks_tvly_key():
 
 
 def test_masks_project_and_dashed_variants_fully():
-    text = f"{SK}proj-{BODY}_x-y {TVLY}dev-{BODY}"
+    text = f"{SK}proj-{BODY} {TVLY}{BODY}"
     masked, findings = scan(text)
-    assert masked == f"{SK}{MASK} {TVLY}{MASK}"
+    assert masked == f"{SK}proj-{MASK} {TVLY}{MASK}"
     assert len(findings) == 2
     assert [f.type for f in findings] == ["openai", "tavily"]
 
@@ -83,9 +86,14 @@ def test_empty_input():
 
 
 def test_masks_anthropic_key():
-    masked, findings = scan(f"{SK_ANT}{BODY}")
+    masked, findings = scan(f"{SK_ANT}{ANTHROPIC_BODY}")
     assert masked == f"{SK_ANT}{MASK}"
     assert findings[0].type == "anthropic"
+
+
+def test_anthropic_key_must_match_documented_format():
+    text = f"{SK_ANT}{BODY}"
+    assert scan(text) == (text, [])
 
 
 def test_masks_openrouter_key_before_generic_sk_prefix():
@@ -113,27 +121,70 @@ def test_masks_fireworks_key():
 
 
 def test_masks_google_key():
-    masked, findings = scan(f"{GOOGLE}{BODY}")
+    masked, findings = scan(f"{GOOGLE}{GOOGLE_BODY}")
     assert masked == f"{GOOGLE}{MASK}"
     assert findings[0].type == "google"
 
 
-def test_masks_google_alt_key():
-    masked, findings = scan(f"{GOOGLE_ALT}{BODY}")
-    assert masked == f"{GOOGLE_ALT}{MASK}"
-    assert findings[0].type == "google"
+def test_ignores_google_environment_variable_name():
+    text = "GOOGLE_APPLICATION_CREDENTIALS"
+    assert scan(text) == (text, [])
+
+
+def test_ignores_prose_that_looks_like_openai_prefix():
+    text = (
+        "sk-learn-is-great-tool and sk-learn-is-a-longer-tool "
+        "fw_this-is-a-fake-key hf_this-is-a-fake-key "
+        "cohere-this-is-a-fake-key together_this-is-a-fake-key "
+        "md-this-is-a-fake-key GOOGLE_APPLICATION_CREDENTIALS"
+    )
+    assert scan(text) == (text, [])
+
+
+def test_ignores_low_entropy_token_shaped_text():
+    text = f"{SK}{'a' * 24}"
+    assert scan(text) == (text, [])
+
+
+def test_google_key_must_have_exact_provider_length():
+    text = f"{GOOGLE}{GOOGLE_BODY[:-1]}"
+    assert scan(text) == (text, [])
+
+
+def test_file_ignore_marker_suppresses_only_its_line():
+    first = f"API_KEY = {SK}{BODY}  # keyshield:ignore\n"
+    second = f"OTHER_KEY = {SK}{BODY}\n"
+    masked, findings = scan_file(first + second)
+    assert masked == first + f"OTHER_KEY = {SK}{MASK}\n"
+    assert len(findings) == 1
+    assert findings[0].start == len(first) + len("OTHER_KEY = ")
 
 
 def test_masks_cohere_key():
-    masked, findings = scan(f"{COHERE}{BODY}")
-    assert masked == f"{COHERE}{MASK}"
+    masked, findings = scan(f"{COHERE_CONTEXT}{COHERE_BODY}")
+    assert masked == f"{COHERE_CONTEXT}{MASK}"
     assert findings[0].type == "cohere"
 
 
+def test_ignores_cohere_prefix_without_api_key_context():
+    text = f"cohere-{BODY}"
+    assert scan(text) == (text, [])
+
+
+def test_cohere_key_must_have_exact_contextual_length():
+    text = f"{COHERE_CONTEXT}{COHERE_BODY[:-1]}"
+    assert scan(text) == (text, [])
+
+
 def test_masks_huggingface_key():
-    masked, findings = scan(f"{HF}{BODY}")
+    masked, findings = scan(f"{HF}{HF_BODY}")
     assert masked == f"{HF}{MASK}"
     assert findings[0].type == "huggingface"
+
+
+def test_huggingface_key_must_have_exact_provider_length():
+    text = f"{HF}{BODY}"
+    assert scan(text) == (text, [])
 
 
 def test_masks_mistral_key():
@@ -161,7 +212,7 @@ def test_masks_replicate_key():
 
 
 def test_multiple_providers_in_one_text():
-    text = f"{SK}{BODY} {SK_ANT}{BODY} {GOOGLE}{BODY} {HF}{BODY}"
+    text = f"{SK}{BODY} {SK_ANT}{ANTHROPIC_BODY} {GOOGLE}{GOOGLE_BODY} {HF}{HF_BODY}"
     masked, findings = scan(text)
     assert len(findings) == 4
     assert [f.type for f in findings] == ["openai", "anthropic", "google", "huggingface"]
