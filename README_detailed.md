@@ -315,6 +315,44 @@ chmod +x .git/hooks/pre-commit  # Linux/Mac only
 **Note:** The hook blocks commits, not pushes. Install it separately in every repository where you want it to run.
 Binary staged files are skipped and reported; review those files separately if they could contain credentials.
 
+### GitHub Actions Pull Request Scan
+
+The optional `.github/workflows/keyshield-pr-scan.yml` workflow checks out the
+trusted KeyShield scanner from the PR base revision and checks out PR files
+separately as untrusted scan data. It scans added, modified, and renamed UTF-8
+text files with the existing KeyShield detector. Deleted files, symlinks,
+binary files, and files that are not valid UTF-8 are skipped. Findings include
+only the filename, line number, and provider; the workflow fails when it finds
+an unsuppressed key. Files larger than 1 MiB are skipped to bound memory use.
+
+To enable this in another repository:
+
+1. Copy `.github/workflows/keyshield-pr-scan.yml` into that repository.
+2. Change the **Check out trusted scanner at PR base** step to check out a
+   trusted, pinned KeyShield revision, for example:
+
+   ```yaml
+   ref: <PINNED_COMMIT>
+   repository: memostudycode/KeyShield
+   ```
+
+3. Keep the PR checkout in a separate directory and run the scanner from the
+   trusted checkout, passing the PR checkout as `--repo-root`. Keep the workflow
+   on `pull_request` with read-only permissions; do not add secrets or write
+   permissions. The scanner verifies the PR checkout HEAD and compares the
+   specified PR head with its base. It honors `keyshield:ignore` comments on
+   the same line as a finding.
+
+This scanner recognizes the provider patterns KeyShield supports; it is not a
+general-purpose secret scanner. Binary and non-UTF-8 files are intentionally
+not scanned. Binary detection uses NUL/control-byte and UTF-8 validity checks;
+printable binary content cannot always be distinguished from text.
+
+Because the scanner must already exist in the trusted base revision, the first
+PR that introduces this workflow and scanner cannot use them as trusted code.
+It must fail closed rather than fall back to scanner files from that PR; later
+PRs can use the merged scanner from their base revision.
+
 ## Testing
 
 For a quick hands-on testing guide with step-by-step instructions, see [TRY_ME.md](TRY_ME.md)
