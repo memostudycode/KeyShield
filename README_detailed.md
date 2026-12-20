@@ -317,52 +317,87 @@ Binary staged files are skipped and reported; review those files separately if t
 
 ### GitHub Actions Pull Request Scan
 
-The optional `.github/workflows/keyshield-pr-scan.yml` workflow checks out the
-trusted KeyShield scanner from the PR base revision and checks out PR files
-separately as untrusted scan data. It scans added, modified, and renamed UTF-8
-text files with the existing KeyShield detector. Deleted files, symlinks,
-binary files, and files that are not valid UTF-8 are skipped. Findings include
-only the filename, line number, and provider; the workflow fails when it finds
-an unsuppressed key. Files larger than 1 MiB are skipped to bound memory use.
+The optional `.github/workflows/keyshield-pr-scan.yml` workflow runs for opened,
+synchronized, reopened, and ready-for-review `pull_request` events. It uses
+GitHub's REST API for PR metadata and the changed-file inventory, then scans
+eligible local checkout files with KeyShield's existing detector. API patches
+are not used as scan content.
+
+The workflow needs only `contents: read` and `pull-requests: read`. GitHub
+provides the short-lived `GITHUB_TOKEN`; no personal access token or repository
+secret is required, and no write permission is granted. The token is passed to
+the scanner through the `GITHUB_TOKEN` environment variable, not a command-line
+argument.
+
+```yaml
+permissions:
+  contents: read
+  pull-requests: read
+```
+
+The scanner considers only added, modified, and renamed files that are valid
+UTF-8 text and no larger than 1 MiB. Deleted files, symlinks, binary or
+non-UTF-8 files, and oversized files are skipped. It honors same-line
+`keyshield:ignore` comments. The Actions summary contains PR metadata, changed
+file and finding counts, and each finding's filename, line number, and
+provider—never the detected value.
+
+The job fails when it finds an unsuppressed secret. API failures, inconsistent
+PR metadata, invalid changed-file entries, and response-limit or pagination-cap
+failures also fail the job; none are treated as an empty inventory or a clean
+scan. The API client reads each response incrementally with a 10 MiB cap and
+fails closed if GitHub's changed-file endpoint reaches its 3,000-file limit.
 
 To enable this in another repository:
 
 1. Copy `.github/workflows/keyshield-pr-scan.yml` into that repository.
 2. Change the **Check out trusted scanner at PR base** step to check out a
-   trusted, pinned KeyShield revision, for example:
+   trusted, pinned KeyShield revision rather than the target repository's PR
+   base, for example:
 
    ```yaml
-   ref: <PINNED_COMMIT>
-   repository: memostudycode/KeyShield
+   with:
+     repository: memostudycode/KeyShield
+     ref: <PINNED_COMMIT>
+     path: trusted-scanner
+     persist-credentials: false
    ```
 
 3. Keep the PR checkout in a separate directory and run the scanner from the
-   trusted checkout, passing the PR checkout as `--repo-root`. Keep the workflow
-   on `pull_request` with read-only permissions; do not add secrets or write
-   permissions. The scanner verifies the PR checkout HEAD and compares the
-   specified PR head with its base. It honors `keyshield:ignore` comments on
-   the same line as a finding.
+   trusted checkout, passing the PR checkout as `--repo-root`. Keep the
+   workflow on `pull_request` with the minimum permissions shown above; do not
+   use `pull_request_target`, add secrets, or grant write permissions. The
+   scanner checks out trusted scanner code separately and treats the PR head
+   only as file data; it does not execute PR-provided code. For fork PRs, use
+   the base repository's owner, name, PR number, and `GITHUB_TOKEN` to read the
+   inventory—do not send the token to the fork.
 
 This scanner recognizes the provider patterns KeyShield supports; it is not a
 general-purpose secret scanner. Binary and non-UTF-8 files are intentionally
 not scanned. Binary detection uses NUL/control-byte and UTF-8 validity checks;
-printable binary content cannot always be distinguished from text.
-
-The scanner also has a read-only GitHub REST API mode, which obtains PR
-metadata and paginated changed-file inventory while continuing to scan local
-checkout contents. It reads `GITHUB_TOKEN` from the environment, requires
-`contents: read` plus `pull-requests: read`, fails closed at the 3,000-file
-endpoint limit, and rejects API responses larger than 10 MiB. The checked-in
-workflow uses this mode while checking out its scanner from the PR base and
-keeping the PR head as data only. The workflow update must be tested against a
-base revision that already includes API mode; otherwise the trusted scanner
-fails closed on the new arguments. See the GitHub API integration section in
-`README.md`.
+printable binary content cannot always be distinguished from text. A clean
+result therefore means no supported, unsuppressed pattern was found in the
+eligible changed files, not that the PR is guaranteed to contain no secrets.
 
 Because the scanner must already exist in the trusted base revision, the first
 PR that introduces this workflow and scanner cannot use them as trusted code.
 It must fail closed rather than fall back to scanner files from that PR; later
-PRs can use the merged scanner from their base revision.
+PRs can use the merged scanner from their base revision. See the
+[API integration details](README.md#read-only-github-pull-request-api).
+
+### Hosted fork validation record
+
+The controlled fork-originated test used [PR #14](https://github.com/memostudycode/KeyShield/pull/14)
+against the workflow-integration branch before it was merged. PR #14 remains
+closed and was not reopened.
+
+- [Scanner Actions run](https://github.com/memostudycode/KeyShield/actions/runs/50593664288):
+  expected failure after scanning 7 changed files and reporting one synthetic
+  finding in `.e2e-fixtures/keyshield-scan/finding.txt` at line 1 (`openai`).
+  The output contained only the filename, line, and provider; the credential
+  value was not printed, and `GITHUB_TOKEN` was masked.
+- [Test matrix run](https://github.com/memostudycode/KeyShield/actions/runs/50593664334):
+  pytest and Ruff passed on Python 3.10, 3.11, 3.12, 3.13, and 3.14.
 
 ## Testing
 

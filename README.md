@@ -134,17 +134,17 @@ content and blocks only recognized patterns.
 
 ### Read-only GitHub Pull Request API
 
-KeyShield's PR scanner can retrieve pull request metadata and the changed-file
-inventory through GitHub's REST API. It paginates the changed-file endpoint up
-to GitHub's 3,000-file limit, and fails closed if that cap is reached. Each API
-response is read incrementally with a 10 MiB maximum (`MAX_API_RESPONSE_BYTES`
-in `keyshield.github_api`); exceeding it fails the request. The scanner then
-scans eligible local checkout files with the existing detector. API patches are
-not used as scan content.
+The optional `.github/workflows/keyshield-pr-scan.yml` workflow runs on
+`pull_request` events when a PR is opened, synchronized, reopened, or marked
+ready for review. It uses the automatically generated `GITHUB_TOKEN` to read PR
+metadata and the changed-file inventory from the base repository's GitHub REST
+API. It scans eligible files in the local PR checkout with KeyShield's existing
+detection engine; API patches are never used as file content.
 
-API mode reads the token from `GITHUB_TOKEN`; never pass it as a command-line
-argument or commit it. The caller needs only `contents: read` and
-`pull-requests: read`. For example, from the trusted KeyShield checkout:
+The workflow grants only `contents: read` and `pull-requests: read`. It needs no
+personal access token, repository secret, or write permission. API mode reads
+the token from `GITHUB_TOKEN`; never pass it as a command-line argument or
+commit it. For example, from the trusted KeyShield checkout:
 
 ```bash
 python -m keyshield.pr_scan \
@@ -154,12 +154,21 @@ python -m keyshield.pr_scan \
   --pull-number "$PR_NUMBER"
 ```
 
-The Actions workflow passes the read-only `GITHUB_TOKEN` to API mode and grants
-only `contents: read` and `pull-requests: read`. It checks out the scanner from
-the PR base separately from the PR head checkout; the latter is used only as
-local file data. The initial workflow update must run against a base revision
-that already contains API mode, otherwise the trusted base scanner will reject
-the API-mode arguments and fail closed.
+Only added, modified, and renamed UTF-8 text files up to 1 MiB are scanned.
+Deleted files, symlinks, binary/non-UTF-8 files, and oversized files are
+skipped. `keyshield:ignore` comments suppress matching findings on their line.
+The Actions summary reports PR metadata, changed-file and finding counts, and
+only each finding's filename, line, and provider—never the detected value.
+Unsuppressed findings fail the job. API, metadata, or changed-file inventory
+errors also fail the job rather than being reported as a clean scan. The API
+client rejects inventories that reach GitHub's 3,000-file cap and limits each
+response to 10 MiB.
+
+The workflow checks out the scanner from the PR base separately from the PR
+head checkout; PR code is treated only as data and is not executed. The initial
+workflow update must run against a base revision that already contains API
+mode, otherwise the trusted base scanner will reject the API-mode arguments and
+fail closed. See [the detailed workflow setup and security notes](README_detailed.md#github-actions-pull-request-scan).
 
 ### Demo Application
 
