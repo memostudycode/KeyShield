@@ -132,6 +132,35 @@ Commits in the target repository are scanned when the hook is installed and KeyS
 is available in the Python environment that Git invokes. The hook checks staged
 content and blocks only recognized patterns.
 
+### Read-only GitHub Pull Request API
+
+KeyShield's PR scanner can retrieve pull request metadata and the changed-file
+inventory through GitHub's REST API. It paginates the changed-file endpoint up
+to GitHub's 3,000-file limit, and fails closed if that cap is reached. Each API
+response is read incrementally with a 10 MiB maximum (`MAX_API_RESPONSE_BYTES`
+in `keyshield.github_api`); exceeding it fails the request. The scanner then
+scans eligible local checkout files with the existing detector. API patches are
+not used as scan content.
+
+API mode reads the token from `GITHUB_TOKEN`; never pass it as a command-line
+argument or commit it. The caller needs only `contents: read` and
+`pull-requests: read`. For example, from the trusted KeyShield checkout:
+
+```bash
+python -m keyshield.pr_scan \
+  --repo-root "$GITHUB_WORKSPACE/pr-target" \
+  --repo-owner "$GITHUB_REPOSITORY_OWNER" \
+  --repo-name "${GITHUB_REPOSITORY#*/}" \
+  --pull-number "$PR_NUMBER"
+```
+
+The Actions workflow passes the read-only `GITHUB_TOKEN` to API mode and grants
+only `contents: read` and `pull-requests: read`. It checks out the scanner from
+the PR base separately from the PR head checkout; the latter is used only as
+local file data. The initial workflow update must run against a base revision
+that already contains API mode, otherwise the trusted base scanner will reject
+the API-mode arguments and fail closed.
+
 ### Demo Application
 
 **Platform:** Local deployment (FastAPI + uvicorn)
