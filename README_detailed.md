@@ -323,7 +323,7 @@ separately as untrusted scan data. It scans added, modified, and renamed UTF-8
 text files with the existing KeyShield detector. Deleted files, symlinks,
 binary files, and files that are not valid UTF-8 are skipped. Findings include
 only the filename, line number, and provider; the workflow fails when it finds
-an unsuppressed key.
+an unsuppressed key. Files larger than 1 MiB are skipped to bound memory use.
 
 To enable this in another repository:
 

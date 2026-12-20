@@ -15,6 +15,7 @@ import sys
 from keyshield.detector import scan_file
 
 _COMMIT_SHA = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})\Z", re.IGNORECASE)
+MAX_SCAN_FILE_BYTES = 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -103,7 +104,10 @@ def _read_text_file(repo_root: Path, file_path: str) -> str | None:
     ):
         return None
 
-    content = resolved_path.read_bytes()
+    with resolved_path.open("rb") as source:
+        content = source.read(MAX_SCAN_FILE_BYTES + 1)
+    if len(content) > MAX_SCAN_FILE_BYTES:
+        return None
     if b"\0" in content or any(
         byte < 32 and byte not in {9, 10, 12, 13} for byte in content
     ):

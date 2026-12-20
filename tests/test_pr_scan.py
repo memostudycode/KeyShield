@@ -7,7 +7,7 @@ import sys
 
 import pytest
 
-from keyshield.pr_scan import main, scan_changed_files
+from keyshield.pr_scan import MAX_SCAN_FILE_BYTES, main, scan_changed_files
 
 BODY = "A1b2C3d4E5f6G7h8I9j0KlMn"
 KEY_PREFIX = "sk-"
@@ -142,6 +142,30 @@ def test_rejects_target_checkout_not_at_requested_head(tmp_path):
 def test_binary_file_is_not_scanned(tmp_path):
     repo, base = _make_repo(tmp_path, {})
     _write(repo, "binary.dat", b"\x01" + f"{KEY_PREFIX}{BODY}".encode())
+    head = _commit_head(repo)
+
+    assert scan_changed_files(repo, base, head) == []
+
+
+def test_file_at_size_limit_is_scanned(tmp_path):
+    repo, base = _make_repo(tmp_path, {})
+    key = f"{KEY_PREFIX}{BODY}".encode()
+    content = key + b"\n" + b"x" * (MAX_SCAN_FILE_BYTES - len(key) - 1)
+    assert len(content) == MAX_SCAN_FILE_BYTES
+    _write(repo, "limit.txt", content)
+    head = _commit_head(repo)
+
+    findings = scan_changed_files(repo, base, head)
+
+    assert [(item.line_number, item.provider) for item in findings] == [(1, "openai")]
+
+
+def test_file_over_size_limit_is_skipped(tmp_path):
+    repo, base = _make_repo(tmp_path, {})
+    key = f"{KEY_PREFIX}{BODY}".encode()
+    content = key + b"\n" + b"x" * (MAX_SCAN_FILE_BYTES - len(key))
+    assert len(content) == MAX_SCAN_FILE_BYTES + 1
+    _write(repo, "oversized.txt", content)
     head = _commit_head(repo)
 
     assert scan_changed_files(repo, base, head) == []
