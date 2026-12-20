@@ -2,6 +2,8 @@
 
 # KeyShield
 
+[![Latest release](https://img.shields.io/github/v/release/memostudycode/KeyShield)](https://github.com/memostudycode/KeyShield/releases/latest)
+
 **Proactive Local Protection Against API Key Leakage for AI Developers**
 
 ![API Keys: protection](https://img.shields.io/badge/API%20Keys-protection-red?style=flat-square&color=pink) ![Python: 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue?style=flat-square&logo=python) ![Feature: Pop-up & Terminal Warning](https://img.shields.io/badge/Feature-Pop--up%20%26%20Terminal%20Warning-purple?style=flat-square) ![GUI: Tkinter](https://img.shields.io/badge/GUI-Tkinter-green?style=flat-square)
@@ -17,7 +19,7 @@
 
 ## Description
 
-Lightweight local security tool that warns about API-like values in changed files and can block commits containing secrets in staged Git content.
+Lightweight security tool that detects supported API-key patterns in local files and staged Git content, with optional read-only GitHub Actions scanning for pull request changes.
 
 ## Technology & Category Tags
 
@@ -47,6 +49,7 @@ KeyShield provides **proactive, local prevention** rather than retrospective det
 - **Known API-Key Pattern Recognition** - Checks patterns associated with OpenAI, Anthropic, OpenRouter, Groq, xAI, Fireworks AI, Google, Cohere, Hugging Face, Mistral, Together AI, Perplexity, Replicate, and Tavily
 - **File-Monitor Alerts** - Terminal and native Windows popup warnings with file path, provider type, and masked secret
 - **Git Pre-Commit Blocking** - Automatically blocks commits containing exposed secrets
+- **GitHub Actions PR Scanning** - Optionally scans eligible changed text files using the read-only GitHub API integration; reports finding metadata without exposing secret values
 - **Zero Persistence** - No database, no login, never stores or logs your secrets
 - **Lightweight & Fast** - Minimal dependencies, instant detection on file save
 
@@ -69,7 +72,7 @@ KeyShield recognizes specific token shapes; it is not a universal credential sca
 
 ```bash
 # Clone the repository
-git clone <repository-url>
+git clone https://github.com/memostudycode/KeyShield.git
 cd KeyShield
 
 # Create a virtual environment (recommended)
