@@ -6,6 +6,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
   keyshield:
@@ -32,13 +33,16 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Scan changed files
+      - name: Scan changed files using GitHub API
         env:
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_REPOSITORY_OWNER: ${{ github.event.repository.owner.login }}
+          PR_REPOSITORY_NAME: ${{ github.event.repository.name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: >-
           python -m keyshield.pr_scan
           --repo-root "$GITHUB_WORKSPACE/pr-target"
-          --base-sha "$PR_BASE_SHA"
-          --head-sha "$PR_HEAD_SHA"
+          --repo-owner "$PR_REPOSITORY_OWNER"
+          --repo-name "$PR_REPOSITORY_NAME"
+          --pull-number "$PR_NUMBER"
         working-directory: trusted-scanner

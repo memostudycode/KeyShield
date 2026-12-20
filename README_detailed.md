@@ -348,6 +348,17 @@ general-purpose secret scanner. Binary and non-UTF-8 files are intentionally
 not scanned. Binary detection uses NUL/control-byte and UTF-8 validity checks;
 printable binary content cannot always be distinguished from text.
 
+The scanner also has a read-only GitHub REST API mode, which obtains PR
+metadata and paginated changed-file inventory while continuing to scan local
+checkout contents. It reads `GITHUB_TOKEN` from the environment, requires
+`contents: read` plus `pull-requests: read`, fails closed at the 3,000-file
+endpoint limit, and rejects API responses larger than 10 MiB. The checked-in
+workflow uses this mode while checking out its scanner from the PR base and
+keeping the PR head as data only. The workflow update must be tested against a
+base revision that already includes API mode; otherwise the trusted scanner
+fails closed on the new arguments. See the GitHub API integration section in
+`README.md`.
+
 Because the scanner must already exist in the trusted base revision, the first
 PR that introduces this workflow and scanner cannot use them as trusted code.
 It must fail closed rather than fall back to scanner files from that PR; later
