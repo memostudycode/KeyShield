@@ -252,7 +252,7 @@ For slide presentation,click https://github.com/memostudycode/KeyShield/blob/mai
 
 ## License
 
-MIT License
+Apache-2.0 LICENSE
 
 ## Team
 
