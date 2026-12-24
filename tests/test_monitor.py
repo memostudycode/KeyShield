@@ -9,8 +9,10 @@ from watchdog.events import FileCreatedEvent, FileMovedEvent
 
 from app.monitor import (
     SecretFileHandler,
+    WarningContext,
     check_file_for_secrets,
     check_git_staged_files,
+    display_warning_box,
     scan_current_directory,
     SecretFinding,
 )
@@ -106,6 +108,71 @@ def test_check_binary_file():
         assert secrets is None
     finally:
         Path(temp_path).unlink()
+
+
+def test_binary_file_skip_reports_reason(tmp_path, capsys):
+    target = tmp_path / "binary.py"
+    target.write_bytes(b"\x00\x01\x02\x03")
+
+    assert check_file_for_secrets(str(target)) is None
+    assert f"Skipped binary file: {target}" in capsys.readouterr().err
+
+
+def test_unreadable_file_skip_reports_reason_without_contents(tmp_path, capsys):
+    target = tmp_path / "missing.py"
+
+    assert check_file_for_secrets(str(target)) is None
+    err = capsys.readouterr().err
+    assert "Could not read" in err
+    assert str(target) in err
+
+
+def test_symlinked_file_skip_reports_reason(tmp_path, capsys):
+    target = tmp_path / "target.py"
+    target.write_text(f"API_KEY = 'sk-{BODY}'", encoding="utf-8")
+    link = tmp_path / "link.py"
+    link.symlink_to(target)
+
+    assert check_file_for_secrets(str(link)) is None
+    err = capsys.readouterr().err
+    assert f"Skipped symlinked file: {link}" in err
+    assert BODY not in err
+
+
+def test_directory_scan_lists_skipped_file_with_reason(tmp_path, capsys):
+    target = tmp_path / "binary.py"
+    target.write_bytes(b"\x00\x01\x02\x03")
+
+    context = scan_current_directory(tmp_path)
+
+    assert context is not None
+    assert context.skipped_files == [f"{target} (binary file)"]
+    assert "Skipped binary file" in capsys.readouterr().err
+
+
+def test_staged_binary_file_carries_skip_reason(tmp_path):
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    target = tmp_path / "binary.py"
+    target.write_bytes(b"\x00\x01\x02\x03")
+    subprocess.run(["git", "add", "--", "binary.py"], cwd=tmp_path, check=True)
+
+    context = check_git_staged_files(tmp_path)
+
+    assert context is not None
+    assert context.skipped_files == ["binary.py (binary file)"]
+
+
+def test_warning_box_shows_skip_reasons_without_claiming_secrets(capsys):
+    context = WarningContext(
+        "git commit", [], set(), ["binary.py (binary file)"]
+    )
+
+    display_warning_box(context)
+
+    err = capsys.readouterr().err
+    assert "Files not scanned:" in err
+    assert "binary.py (binary file)" in err
+    assert "Secrets found in 0" not in err
 
 
 def test_oversized_file_is_skipped_with_warning(tmp_path, capsys):
