@@ -250,6 +250,23 @@ video isn't available yet.
 
 For slide presentation,click https://github.com/memostudycode/KeyShield/blob/main/KeyShield_Slide_Deck.pdf
 
+## Contributing
+
+Contributions are welcome from experienced developers and first-time contributors.
+You can help improve detector coverage and reliability, add tests, strengthen the
+FastAPI and monitor behavior, improve documentation, or participate in responsible
+security research.
+
+Start with [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, testing,
+issue discovery, and the fork and pull-request workflow. Please follow
+[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), and use [SUPPORT.md](SUPPORT.md) to find
+the right place for questions or assistance. Suspected vulnerabilities must follow
+the private reporting process in [SECURITY.md](SECURITY.md).
+
+Substantial changes should be discussed before implementation. The project
+maintainer retains final authority over pull-request acceptance and merging,
+project direction, releases, and official contributor responsibilities.
+
 ## License
 
 Apache-2.0 LICENSE
