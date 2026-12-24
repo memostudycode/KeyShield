@@ -6,14 +6,18 @@ import os
 import queue
 import sys
 import time
-import tkinter as tk
 from dataclasses import dataclass, field
 from pathlib import Path
-from tkinter import messagebox
 from typing import Callable
 
 from keyshield.detector import scan_file
 from keyshield.git_index import read_staged_files
+
+try:
+    import tkinter as tk
+    from tkinter import messagebox
+except ImportError:
+    tk = None
 
 try:
     from watchdog.events import FileSystemEvent, FileSystemEventHandler
@@ -286,11 +290,19 @@ def main() -> int:
         print("Error: watchdog is required. Install KeyShield with its dependencies.", file=sys.stderr)
         return 1
 
+    if tk is None:
+        print(
+            "keyshield-monitor requires Tkinter. Install Tk support for your Python "
+            "(e.g. python3-tk on Ubuntu) and run it in a desktop session.",
+            file=sys.stderr,
+        )
+        return 1
+
     root_path = Path.cwd().resolve()
     try:
         root = tk.Tk()
     except tk.TclError as exc:
-        print(f"[KeyShield] Could not initialize desktop notifications: {exc}", file=sys.stderr)
+        print(f"keyshield-monitor requires a working Tk desktop session: {exc}", file=sys.stderr)
         return 1
 
     root.withdraw()

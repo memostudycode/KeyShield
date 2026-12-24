@@ -53,8 +53,8 @@ python -m venv .venv
 # On Linux/Mac:
 source .venv/bin/activate
 
-# Install dependencies
-pip install -r requirements.txt
+# Install KeyShield and its runtime dependencies
+python -m pip install .
 ```
 
 ## Quick Start
@@ -64,7 +64,7 @@ pip install -r requirements.txt
 ### Run Real-Time Monitor
 
 ```bash
-python -m app.monitor
+keyshield-monitor
 ```
 
 The monitor watches source files under the current directory and warns when it finds a recognized key pattern.
@@ -81,8 +81,14 @@ Now every `git commit` will be automatically scanned for secrets before proceedi
 ### Manual Text Masking (Optional)
 
 ```bash
-uvicorn app.main:app --host 127.0.0.1 --port 8000
+keyshield-web
 ```
+
+This starts `app.main:app` on localhost without requiring Tkinter. To specify the
+application explicitly, use `keyshield-web app.main:app --host 127.0.0.1 --port 8000`.
+For the directory and Git scan endpoints, set `KEYSHIELD_SCAN_ROOT` to the project
+directory before starting the server. A wheel installation otherwise defaults to
+the directory containing the installed `app` package.
 
 Open `http://127.0.0.1:8000` in a browser to manually paste and mask text. The web UI provides an input box on the left and displays the masked output on the right.
 
@@ -442,7 +448,7 @@ pre_commit_hook.py       # Git pre-commit hook script
 - Displays terminal alerts when secrets are detected
 - Shows Windows desktop popup warnings using tkinter
 - Gracefully handles non-git repositories
-- Tkinter is built-in (no extra dependencies)
+- Desktop alerts require Tkinter (e.g. `python3-tk` on Ubuntu) and a graphical session
 
 ### Pre-Commit Hook (`pre_commit_hook.py`)
 - Python script that installs as git pre-commit hook

@@ -21,8 +21,8 @@ python -m venv .venv
 .venv\Scripts\activate  # Windows
 # source .venv/bin/activate  # Linux/Mac
 
-# Install dependencies
-pip install -r requirements.txt
+# Install KeyShield and its runtime dependencies
+python -m pip install .
 ```
 
 ---
@@ -35,14 +35,14 @@ pip install -r requirements.txt
 
 1. **Start the monitor** in Terminal 1:
 ```bash
-python -m app.monitor
+keyshield-monitor
 ```
 
 You should see:
 ```
-KeyShield dynamic monitor started
-Watching directory: C:xxx\Desktop\KeyShield
-Save any file to trigger scan. Press Ctrl+C to exit.
+KeyShield file monitor started.
+Watching: <current directory>
+Press Ctrl+C to exit.
 ```
 
 2. **Create a test file** in your editor:
@@ -133,10 +133,12 @@ git reset --soft HEAD~1
 
 1. **Start the web server**:
 ```bash
-uvicorn app.main:app --host 127.0.0.1 --port 8000
+keyshield-web
 ```
 
-2. **Open browser**: Navigate to `http://127.0.0.1:8000`
+2. **Open browser**: Navigate to `http://127.0.0.1:8000`. The web UI works without
+   Tkinter. To check startup separately, visit `http://127.0.0.1:8000/health` and
+   look for `{"status":"ok"}`.
 
 3. **Test masking**:
    - To test detection, generate a temporary fake token:
@@ -215,8 +217,8 @@ Note: General fake key bodies must be at least 20 characters and contain a digit
 ## Troubleshooting
 
 **Popup not appearing?**
-- Ensure tkinter is installed (built-in with Python)
-- Check if firewall is blocking popup windows
+- Run `keyshield-monitor` in a graphical desktop session with Tkinter installed
+  for the active Python interpreter (e.g. `python3-tk` on Ubuntu).
 - Try running: `python -c "import tkinter; print('OK')"`
 
 **Monitor not detecting file changes?**

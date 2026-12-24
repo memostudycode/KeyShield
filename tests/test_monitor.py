@@ -1,6 +1,7 @@
 """Unit tests for the monitor module."""
 
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -18,6 +19,25 @@ import app.monitor as monitor
 BODY = "A1b2C3d4E5f6G7h8I9j0KlMn"  # 24 chars, clearly fake
 GOOGLE_BODY = "A1b2C3d4E5f6G7h8I9j0KlMnOpQrStUvWxY"  # 35 chars, fake
 ANTHROPIC_BODY = (GOOGLE_BODY * 3)[:93] + "AA"
+
+
+def test_web_import_and_monitor_error_without_tkinter():
+    # Use a fresh interpreter so the web app cannot reuse an already imported monitor.
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; sys.modules['tkinter'] = None; "
+            "import app.main; from app.monitor import main; sys.exit(main())",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+
+    assert result.returncode == 1
+    assert "keyshield-monitor requires Tkinter" in result.stderr
+    assert "Traceback" not in result.stderr
 
 
 def test_check_file_with_secrets():
