@@ -26,7 +26,7 @@ lint = [
 
 [project.scripts]
 keyshield-monitor = "app.monitor:main"
-keyshield-web = "uvicorn.main:main"
+keyshield-web = "app.main:web_main"
 
 [tool.setuptools]
 packages = ["app", "keyshield"]

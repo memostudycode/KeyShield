@@ -26,6 +26,13 @@ SCAN_ROOT = Path(
 app = FastAPI(title="KeyShield", version="0.1.0")
 
 
+def web_main() -> None:
+    """Default to KeyShield while preserving Uvicorn's CLI options and explicit APP."""
+    import uvicorn
+
+    uvicorn.main(default_map={"app": "app.main:app"})
+
+
 @app.exception_handler(RequestValidationError)
 async def validation_error_handler(
     _request: Request,

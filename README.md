@@ -84,15 +84,19 @@ python -m venv .venv
 # On Linux/Mac:
 source .venv/bin/activate
 
-# Install dependencies
-pip install -r requirements.txt
+# Install KeyShield and its runtime dependencies
+python -m pip install .
 ```
 
 ### Run Real-Time Monitor
 
 ```bash
-python -m app.monitor
+keyshield-monitor
 ```
+
+Run this from the directory you want to watch. Desktop alerts require a graphical
+session and Python with Tkinter (e.g. `python3-tk` on Ubuntu). The web UI can
+run without either.
 
 The monitor watches source files under the current directory, excluding common generated and dependency directories. It warns on file saves and atomic replacements; it does not prevent the change.
 
@@ -177,7 +181,9 @@ fail closed. See [the detailed workflow setup and security notes](README_detaile
 
 **Platform:** Local deployment (FastAPI + uvicorn)
 
-**Access:** Run `uvicorn app.main:app --host 127.0.0.1 --port 8000` and open `http://127.0.0.1:8000`
+**Access:** Run `keyshield-web` and open `http://127.0.0.1:8000`. Check
+`/health` for `{"status":"ok"}`. The command defaults to `app.main:app` and accepts
+Uvicorn options, for example `keyshield-web --port 8080`.
 
 The web UI sends pasted text to the local FastAPI process for masking. By default, the service listens only on this computer.
 

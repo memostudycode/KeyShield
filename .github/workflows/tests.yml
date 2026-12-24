@@ -15,6 +15,33 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
+      - name: Smoke-test the installed commands outside the checkout
+        if: matrix.python-version == '3.12'
+        shell: bash
+        run: |
+          python -m venv "$RUNNER_TEMP/cli"
+          source "$RUNNER_TEMP/cli/bin/activate"
+          python -m pip install .
+          cd "$(mktemp -d)"
+          unset PYTHONPATH DISPLAY
+
+          keyshield-web &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in {1..10}; do
+            kill -0 "$server"
+            curl -fs --noproxy 127.0.0.1 --max-time 1 http://127.0.0.1:8000/health -o health.json && break
+            sleep 1
+          done
+          grep -F '"status":"ok"' health.json
+          curl -fsS --noproxy 127.0.0.1 --max-time 5 http://127.0.0.1:8000/ | grep -q 'id="input"'
+          kill -0 "$server"
+
+          # Without a desktop, the monitor should explain how to start it.
+          status=0
+          timeout 10s keyshield-monitor 2>monitor.log || status=$?
+          test "$status" -eq 1
+          grep -F 'keyshield-monitor requires' monitor.log
       - run: python -m pip install -e ".[test,lint]"
       - run: python -m pytest -q
       - run: python -m ruff check app keyshield tests pre_commit_hook.py
