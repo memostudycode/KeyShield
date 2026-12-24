@@ -230,7 +230,7 @@ Note: General fake key bodies must be at least 20 characters and contain a digit
 
 - Ensure .git/hooks/pre-commit is a current copy of pre_commit_hook.py
 - Check Python is available to Git in your system PATH
-- Verify the hook can locate the repository root and that app/detector.py exists there; no activated virtual environment is required
+- Verify the hook can locate the repository root and that keyshield/detector.py exists there; no activated virtual environment is required
 
 ---
 
