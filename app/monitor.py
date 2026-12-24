@@ -82,26 +82,39 @@ def _findings_in_text(file_path: str, content: str) -> list[SecretFinding]:
     ]
 
 
-def check_file_for_secrets(file_path: str) -> list[SecretFinding] | None:
-    """Scan a small text file, skipping binary and oversized files explicitly."""
+def _scan_file(file_path: str) -> tuple[list[SecretFinding] | None, str | None]:
+    """Scan a file, returning findings plus the skip reason when not scanned.
+
+    Skip messages name only the path and reason; file contents and secret
+    values are never included.
+    """
     if Path(file_path).is_symlink():
-        return None
+        print(f"[KeyShield] Skipped symlinked file: {file_path}", file=sys.stderr)
+        return None, "symlink"
     try:
         with open(file_path, "rb") as source:
             content = source.read(MAX_MONITORED_FILE_BYTES + 1)
     except OSError as exc:
         print(f"[KeyShield] Could not read {file_path!r}: {exc}", file=sys.stderr)
-        return None
+        return None, "unreadable"
 
     if len(content) > MAX_MONITORED_FILE_BYTES:
         print(
             f"[KeyShield] Skipped oversized file ({len(content)}+ bytes): {file_path}",
             file=sys.stderr,
         )
-        return None
+        return None, "oversized file"
     if b"\0" in content:
-        return None
-    return _findings_in_text(file_path, content.decode("utf-8", errors="replace"))
+        print(f"[KeyShield] Skipped binary file: {file_path}", file=sys.stderr)
+        return None, "binary file"
+    findings = _findings_in_text(file_path, content.decode("utf-8", errors="replace"))
+    return findings, None
+
+
+def check_file_for_secrets(file_path: str) -> list[SecretFinding] | None:
+    """Scan a small text file, skipping binary and oversized files explicitly."""
+    findings, _reason = _scan_file(file_path)
+    return findings
 
 
 def _is_text_blob(content: bytes) -> bool:
@@ -119,7 +132,7 @@ def check_git_staged_files(
 
     for file_path, content in read_staged_files(repo_root):
         if not _is_text_blob(content):
-            skipped_files.append(file_path)
+            skipped_files.append(f"{file_path} (binary file)")
             continue
         secrets = _findings_in_text(
             str(Path(file_path)) if Path(file_path).is_absolute() else file_path,
@@ -139,17 +152,25 @@ def display_warning_box(context: WarningContext) -> None:
     print("\n" + "=" * 70, file=sys.stderr)
     print("KEYSHIELD SECURITY WARNING", file=sys.stderr)
     print("=" * 70, file=sys.stderr)
-    print(f"\nSecrets found in {len(context.affected_files)} staged file(s)\n", file=sys.stderr)
-    for secret in context.secrets_found:
+    if context.secrets_found:
         print(
-            f"  - {secret.provider}: {secret.masked_value} in {secret.file_path}",
+            f"\nSecrets found in {len(context.affected_files)} staged file(s)\n",
             file=sys.stderr,
         )
+        for secret in context.secrets_found:
+            print(
+                f"  - {secret.provider}: {secret.masked_value} in {secret.file_path}",
+                file=sys.stderr,
+            )
     if context.skipped_files:
-        print("\nFiles not scanned (binary, oversized, or unreadable):", file=sys.stderr)
+        print("\nFiles not scanned:", file=sys.stderr)
         for file_path in context.skipped_files:
             print(f"  - {file_path!r}", file=sys.stderr)
-    print("\nRemove or mask the secret, stage the corrected file, and retry.\n", file=sys.stderr)
+    if context.secrets_found:
+        print(
+            "\nRemove or mask the secret, stage the corrected file, and retry.\n",
+            file=sys.stderr,
+        )
 
 
 def _is_excluded(path: Path, root: Path) -> bool:
@@ -169,7 +190,7 @@ def scan_current_directory(
 
     def report_walk_error(exc: OSError) -> None:
         path = str(exc.filename or scan_root)
-        skipped_files.append(path)
+        skipped_files.append(f"{path} (unreadable directory)")
         print(f"[KeyShield] Could not scan directory {path!r}: {exc}", file=sys.stderr)
 
     def source_files():
@@ -192,11 +213,11 @@ def scan_current_directory(
         if time.monotonic() >= deadline:
             skipped_files.append(f"{scan_root} (directory scan time limit reached)")
             break
-        if _is_excluded(path, scan_root) or not path.is_file():
+        if _is_excluded(path, scan_root) or not (path.is_file() or path.is_symlink()):
             continue
-        secrets = check_file_for_secrets(str(path))
+        secrets, reason = _scan_file(str(path))
         if secrets is None:
-            skipped_files.append(str(path))
+            skipped_files.append(f"{path} ({reason})")
             continue
         if secrets:
             all_secrets.extend(secrets)
