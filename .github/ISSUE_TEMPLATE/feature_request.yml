@@ -1,0 +1,46 @@
+name: Feature request
+description: Suggest a feature or improvement for KeyShield
+title: "[Feature]: "
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please describe the problem or use case first. Substantial changes should
+        be discussed with the maintainer before implementation.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What limitation or opportunity are you addressing?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the behavior or capability you would like to see.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: What alternatives or existing behavior did you consider?
+    validations:
+      required: false
+  - type: textarea
+    id: impact
+    attributes:
+      label: Scope and impact
+      description: What users or areas of the project may be affected?
+    validations:
+      required: false
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Safety check
+      options:
+        - label: This proposal does not contain credentials or sensitive project data.
+          required: true
