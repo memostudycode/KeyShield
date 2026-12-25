@@ -127,11 +127,17 @@ def test_unreadable_file_skip_reports_reason_without_contents(tmp_path, capsys):
     assert str(target) in err
 
 
-def test_symlinked_file_skip_reports_reason(tmp_path, capsys):
+def test_symlinked_file_skip_reports_reason(tmp_path, monkeypatch, capsys):
+    # Mock is_symlink instead of creating a real symlink: creating one
+    # needs extra privileges on Windows, so a real link makes this test
+    # fail there for reasons unrelated to the monitor.
     target = tmp_path / "target.py"
     target.write_text(f"API_KEY = 'sk-{BODY}'", encoding="utf-8")
     link = tmp_path / "link.py"
-    link.symlink_to(target)
+    link.write_text(f"API_KEY = 'sk-{BODY}'", encoding="utf-8")
+    monkeypatch.setattr(
+        Path, "is_symlink", lambda self: self == link
+    )
 
     assert check_file_for_secrets(str(link)) is None
     err = capsys.readouterr().err
