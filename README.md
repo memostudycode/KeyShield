@@ -100,6 +100,8 @@ run without either.
 
 The monitor watches source files under the current directory, excluding common generated and dependency directories. It warns on file saves and atomic replacements; it does not prevent the change.
 
+Files the monitor cannot scan are reported with a one-line reason naming only the path — for example `Skipped binary file: <path>`, `Skipped symlinked file: <path>`, `Skipped oversized file (<size>+ bytes): <path>` (over 2 MiB), or `Could not read '<path>': <error>` for unreadable files. Directory and staged-file scans list each skipped entry as `<path> (binary file)`, `<path> (oversized file)`, `<path> (unreadable)`, or `<path> (symlink)` under "Files not scanned:". File contents and secret values are never shown in skip messages. Unsupported extensions and excluded directories are not scanned and are not listed individually, so clean scans stay concise.
+
 
 ### Install and Test the Git Pre-Commit Hook
 
