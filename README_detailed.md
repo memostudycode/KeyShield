@@ -389,7 +389,7 @@ Because the scanner must already exist in the trusted base revision, the first
 PR that introduces this workflow and scanner cannot use them as trusted code.
 It must fail closed rather than fall back to scanner files from that PR; later
 PRs can use the merged scanner from their base revision. See the
-[API integration details](README.md#read-only-github-pull-request-api).
+[workflow configuration](.github/workflows/keyshield-pr-scan.yml).
 
 ### Hosted fork validation record
 
