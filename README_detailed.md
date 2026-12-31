@@ -252,7 +252,7 @@ Health check endpoint.
 
 ## Detection Rules
 
-KeyShield uses source-maintained regex patterns to detect API keys:
+KeyShield uses source-maintained regex patterns to detect API keys. These are detection heuristics; provider examples often show only an environment variable or placeholder and do not guarantee a fixed token format.
 
 - General provider patterns require a recognized prefix followed by at least 20 alphanumeric characters with estimated Shannon entropy of at least 3.5 bits per character
 - Anthropic API keys must match the documented `sk-ant-api03-` format; Google AI/Gemini keys use a 35-character body, and Hugging Face tokens use a 34-character alphanumeric body
@@ -277,7 +277,7 @@ KeyShield uses source-maintained regex patterns to detect API keys:
 - **Mistral AI**: `md-` prefix
 - **Together AI**: `together_` prefix
 - **Perplexity**: `pplx-` prefix
-- **Replicate**: `r8_` prefix
+- **Replicate**: [Replicate documents 40 characters total](https://replicate.com/docs/topics/security/api-tokens), including `r8_`. KeyShield checks for exactly 37 alphanumeric characters after the prefix and applies its usual entropy and boundary checks.
 
 ## Monitoring System
 

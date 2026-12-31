@@ -76,7 +76,7 @@ _COHERE_KEY_PATTERN = re.compile(
     r'''[\s'"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\s=]{0,5}'''
     r'''(?P<body>[A-Za-z0-9]{40})(?![A-Za-z0-9])'''
 )
-_EXACT_BODY_LENGTHS = {"hf_": 34}
+_EXACT_BODY_LENGTHS = {"hf_": 34, "r8_": 37}
 _FILE_IGNORE_MARKER = re.compile(r"keyshield:ignore", re.IGNORECASE)
 
 # Map prefixes to provider names for output
