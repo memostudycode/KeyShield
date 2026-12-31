@@ -21,11 +21,22 @@ KeyShield looks for [known key formats](README_detailed.md#supported-providers),
 
 ## Quick start
 
-With Python 3.10+ and a virtual environment active, run:
+With Git and Python 3.10+ installed, clone the repository and create a virtual environment:
 
 ```sh
 git clone https://github.com/memostudycode/KeyShield.git
 cd KeyShield
+python -m venv .venv
+```
+
+Activate the environment in your terminal:
+
+- Windows PowerShell: `.\.venv\Scripts\Activate.ps1`
+- macOS or Linux (bash/zsh): `source .venv/bin/activate`
+
+Install KeyShield in the same terminal. If you open a new terminal later, repeat the activation step from the `KeyShield` folder.
+
+```sh
 python -m pip install .
 ```
 

@@ -45,24 +45,21 @@ Watching: <current directory>
 Press Ctrl+C to exit.
 ```
 
-2. **Create a test file** in your editor:
+2. **In a second terminal**, open the watched folder and run this command. It creates and saves `test_file.py` with a synthetic key. Use a folder where that file does not already exist.
 ```bash
-# Generate a source file containing a random fake key for the monitor to detect
-python -c "from pathlib import Path; from secrets import token_urlsafe; Path('test_file.py').write_text('API_KEY = ' + repr('sk-' + token_urlsafe(18) + 'A1'))"
+python -c "with open('test_file.py', 'x') as f: f.write('API_KEY = ' + repr('sk-' + 'A1b2C3d4E5f6G7h8I9j0KlMn'))"
 ```
 
-3. **Save the file**
-
-4. **Expected Result**:
+3. **Expected Result**:
    - Terminal shows alert with file path and masked secret
    - **Desktop popup window appears** with warning details
 
-5. **Clean up**:
+4. **Clean up** only if the command created the file:
 ```bash
 rm test_file.py
 ```
 
-6. **Stop monitor**: Press `Ctrl+C` in Terminal 1
+5. **Stop monitor**: Press `Ctrl+C` in Terminal 1
 
 ---
 
