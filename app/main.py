@@ -92,12 +92,16 @@ def health() -> dict[str, str]:
 @app.post("/api/mask", response_model=MaskResponse)
 def mask(req: MaskRequest) -> MaskResponse:
     # The input is never logged or stored: it may contain live secrets.
-    masked_text, findings = scan(req.text)
-    return MaskResponse(
-        masked_text=masked_text,
-        count=len(findings),
-        findings=[FindingOut(**asdict(f)) for f in findings],
-    )
+    try:
+        masked_text, findings = scan(req.text)
+        return MaskResponse(
+            masked_text=masked_text,
+            count=len(findings),
+            findings=[FindingOut(**asdict(f)) for f in findings],
+        )
+    except Exception:
+        # Detector and model validation errors may include the submitted text.
+        raise HTTPException(status_code=500, detail="Could not mask input.") from None
 
 
 @app.get("/api/providers", response_model=list[ProviderInfo])

@@ -83,6 +83,7 @@ For targeted test runs:
 ```bash
 python -m pytest -q tests/test_detector.py
 python -m pytest -q tests/test_detector.py -k "anthropic"
+python -m pytest -q tests/test_api.py tests/test_github_api.py tests/test_pr_scan.py
 ```
 
 Tests use fake values generated at runtime. Do not add real credentials or

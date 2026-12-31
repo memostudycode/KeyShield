@@ -1,10 +1,14 @@
 """Tests for scanning changed files in pull requests."""
 
+import io
 from pathlib import Path
 import subprocess
+import traceback
+from urllib.error import HTTPError
 
 import pytest
 
+import keyshield.github_api as github_api
 import keyshield.pr_scan as pr_scan
 from keyshield.github_api import PullRequestFile, PullRequestMetadata
 from keyshield.pr_scan import MAX_SCAN_FILE_BYTES, main, scan_changed_files
@@ -282,6 +286,24 @@ def test_reports_multiple_findings_in_one_file(tmp_path):
         (1, "openai"),
         (3, "openai"),
     ]
+
+
+def test_pr_api_failure_keeps_credentials_out_of_cli_output(monkeypatch, capsys):
+    token = KEY_PREFIX + BODY
+    response_key = KEY_PREFIX + BODY[::-1]
+
+    def reject(request, timeout):
+        raise HTTPError(request.full_url, 403, response_key, None, io.BytesIO(response_key.encode()))
+
+    monkeypatch.setenv("GITHUB_TOKEN", token)
+    monkeypatch.setattr(github_api, "_open_url", reject)
+    with pytest.raises(github_api.GitHubAPIError, match="HTTP 403") as raised:
+        main(["--repo-owner", "acme", "--repo-name", "widget", "--pull-number", "17"])
+
+    captured = capsys.readouterr()
+    output = captured.out + captured.err + "".join(traceback.format_exception(raised.value))
+    assert BODY not in output
+    assert BODY[::-1] not in output
 
 
 def test_api_scan_rejects_pull_request_updated_during_inventory_fetch(tmp_path):
