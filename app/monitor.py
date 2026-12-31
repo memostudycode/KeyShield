@@ -6,6 +6,7 @@ import os
 import queue
 import sys
 import time
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -48,6 +49,7 @@ EXCLUDED_DIRECTORIES = {
 }
 MAX_MONITORED_FILE_BYTES = 2 * 1024 * 1024
 MAX_DIRECTORY_SCAN_SECONDS = 30
+ALERT_COOLDOWN_SECONDS = 30
 _SCAN_EXTENSIONS = {
     ".py", ".js", ".ts", ".java", ".go", ".rs",
     ".json", ".yaml", ".yml", ".toml", ".ini", ".cfg",
@@ -82,8 +84,8 @@ def _findings_in_text(file_path: str, content: str) -> list[SecretFinding]:
     ]
 
 
-def _scan_file(file_path: str) -> tuple[list[SecretFinding] | None, str | None]:
-    """Scan a file, returning findings plus the skip reason when not scanned.
+def _read_file(file_path: str) -> tuple[str | None, str | None]:
+    """Read monitorable text, returning the skip reason when unavailable.
 
     Skip messages name only the path and reason; file contents and secret
     values are never included.
@@ -107,8 +109,14 @@ def _scan_file(file_path: str) -> tuple[list[SecretFinding] | None, str | None]:
     if b"\0" in content:
         print(f"[KeyShield] Skipped binary file: {file_path}", file=sys.stderr)
         return None, "binary file"
-    findings = _findings_in_text(file_path, content.decode("utf-8", errors="replace"))
-    return findings, None
+    return content.decode("utf-8", errors="replace"), None
+
+
+def _scan_file(file_path: str) -> tuple[list[SecretFinding] | None, str | None]:
+    content, reason = _read_file(file_path)
+    if content is None:
+        return None, reason
+    return _findings_in_text(file_path, content), None
 
 
 def check_file_for_secrets(file_path: str) -> list[SecretFinding] | None:
@@ -229,12 +237,11 @@ def scan_current_directory(
 
 
 class _PopupDispatcher:
-    """Present batched findings from the Tk main thread with simple throttling."""
+    """Present batched findings from the Tk main thread."""
 
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
         self.pending: queue.Queue[SecretFinding] = queue.Queue()
-        self.last_shown: dict[tuple[str, str, str], float] = {}
         self.root.after(200, self._show_pending)
 
     def enqueue(self, findings: list[SecretFinding]) -> None:
@@ -242,22 +249,12 @@ class _PopupDispatcher:
             self.pending.put(finding)
 
     def _show_pending(self) -> None:
-        current_time = time.monotonic()
-        self.last_shown = {
-            key: timestamp
-            for key, timestamp in self.last_shown.items()
-            if current_time - timestamp < 30
-        }
         fresh: list[SecretFinding] = []
         while True:
             try:
-                finding = self.pending.get_nowait()
+                fresh.append(self.pending.get_nowait())
             except queue.Empty:
                 break
-            key = (finding.file_path, finding.provider, finding.masked_value)
-            if current_time - self.last_shown.get(key, 0) >= 30:
-                fresh.append(finding)
-                self.last_shown[key] = current_time
 
         if fresh:
             lines = [
@@ -280,12 +277,28 @@ if WATCHDOG_AVAILABLE:
         def __init__(self, callback: Callable[[list[SecretFinding]], None], root: Path) -> None:
             self.callback = callback
             self.root = root
+            self._recent: OrderedDict[tuple[Path, str, int], float] = OrderedDict()
 
         def _scan_path(self, raw_path: str) -> None:
             path = Path(raw_path)
             if _is_excluded(path, self.root):
                 return
-            findings = check_file_for_secrets(str(path))
+            content, _ = _read_file(str(path))
+            if content is None:
+                return
+            _, matches = scan_file(content)
+            now = time.monotonic()
+            while self._recent and now - next(iter(self._recent.values())) >= ALERT_COOLDOWN_SECONDS:
+                self._recent.popitem(last=False)
+
+            findings = []
+            for match in matches:
+                # Distinguish equally masked values without retaining the original text.
+                key = (path, match.type, hash(content[match.start:match.end]))
+                if key in self._recent:
+                    continue
+                self._recent[key] = now
+                findings.append(SecretFinding(str(path), match.type, match.masked))
             if findings:
                 print(f"\nKEYSHIELD ALERT: Secret detected in {path}")
                 for finding in findings:

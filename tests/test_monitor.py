@@ -5,7 +5,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-from watchdog.events import FileCreatedEvent, FileMovedEvent
+import pytest
+from watchdog.events import FileCreatedEvent, FileModifiedEvent, FileMovedEvent
 
 from app.monitor import (
     SecretFileHandler,
@@ -124,7 +125,7 @@ def test_unreadable_file_skip_reports_reason_without_contents(tmp_path, capsys):
     assert check_file_for_secrets(str(target)) is None
     err = capsys.readouterr().err
     assert "Could not read" in err
-    assert str(target) in err
+    assert repr(str(target)) in err  # The diagnostic escapes Windows backslashes.
 
 
 def test_symlinked_file_skip_reports_reason(tmp_path, monkeypatch, capsys):
@@ -246,6 +247,51 @@ def test_file_handler_scans_created_and_atomically_moved_files(tmp_path):
     handler.on_moved(FileMovedEvent(str(tmp_path / "temporary"), str(moved)))
 
     assert len(seen) == 2
+
+
+@pytest.mark.parametrize("event_type", [FileMovedEvent, FileCreatedEvent, FileModifiedEvent])
+def test_atomic_replace_reports_destination_once(tmp_path, event_type, capsys):
+    seen = []
+    handler = SecretFileHandler(seen.extend, tmp_path)
+    target = tmp_path / "config.py"
+    target.write_text("# clean", encoding="utf-8")
+    temporary = tmp_path / "config.tmp"
+    temporary.write_text(f"API_KEY = 'sk-{BODY}'", encoding="utf-8")
+    temporary.replace(target)
+
+    # Native backends can report the replacement as a rename, create or write.
+    if event_type is FileMovedEvent:
+        handler.dispatch(FileMovedEvent(str(temporary), str(target)))
+    else:
+        handler.dispatch(event_type(str(target)))
+    assert seen == [SecretFinding(str(target), "openai", "sk-****")]
+    handler.dispatch(FileModifiedEvent(str(target)))
+    assert len(seen) == 1
+    output = capsys.readouterr().out
+    assert output.count("KEYSHIELD ALERT") == 1
+    assert BODY not in output
+
+
+def test_rapid_saves_throttle_only_repeated_findings(tmp_path, monkeypatch, capsys):
+    now = 1.0
+    monkeypatch.setattr(monitor.time, "monotonic", lambda: now)
+    seen = []
+    handler = SecretFileHandler(seen.append, tmp_path)
+    target = tmp_path / "config.py"
+    for revision in range(20):
+        target.write_text(f"API_KEY = 'sk-{BODY}'  # {revision}", encoding="utf-8")
+        handler.dispatch(FileModifiedEvent(str(target)))
+        now += 0.1
+    assert seen == [[SecretFinding(str(target), "openai", "sk-****")]]
+    assert capsys.readouterr().out.count("KEYSHIELD ALERT") == 1
+
+    # Different keys can have the same masked display value.
+    target.write_text(f"API_KEY = 'sk-{BODY[::-1]}'", encoding="utf-8")
+    handler.dispatch(FileModifiedEvent(str(target)))
+    assert len(seen) == 2
+    now += 30
+    handler.dispatch(FileModifiedEvent(str(target)))
+    assert len(seen) == 3
 
 
 def test_git_monitor_skips_staged_deletions(tmp_path):
