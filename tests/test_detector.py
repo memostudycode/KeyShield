@@ -21,6 +21,7 @@ TOGETHER = "together_"
 PERPLEXITY = "pplx-"
 REPLICATE = "r8_"
 BODY = "A1b2C3d4E5f6G7h8I9j0KlMn"  # 24 chars, clearly fake
+REPLICATE_BODY = (BODY * 2)[:37]
 GOOGLE_BODY = "A1b2C3d4E5f6G7h8I9j0KlMnOpQrStUvWxY"  # 35 chars, fake
 HF_BODY = GOOGLE_BODY[:-1]
 ANTHROPIC_BODY = (GOOGLE_BODY * 3)[:93] + "AA"
@@ -206,9 +207,18 @@ def test_masks_perplexity_key():
 
 
 def test_masks_replicate_key():
-    masked, findings = scan(f"{REPLICATE}{BODY}")
-    assert masked == f"{REPLICATE}{MASK}"
-    assert findings[0].type == "replicate"
+    token = REPLICATE + REPLICATE_BODY
+    text = f'Bearer "{token}"'
+    masked, findings = scan(text)
+    assert masked == f'Bearer "{REPLICATE}{MASK}"'
+    assert [finding.type for finding in findings] == ["replicate"]
+    assert text[findings[0].start:findings[0].end] == token
+
+
+def test_replicate_requires_exact_length_and_token_boundaries():
+    token = REPLICATE + REPLICATE_BODY
+    for text in (token[:-1], token + "Z", "id_" + token, token + "-suffix", REPLICATE + "A" * 37):
+        assert scan(text) == (text, [])
 
 
 def test_multiple_providers_in_one_text():
