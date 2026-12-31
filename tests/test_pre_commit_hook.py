@@ -5,7 +5,11 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
+import pytest
+
+import pre_commit_hook
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 FAKE_KEY = "sk-" + "A1b2C3d4E5f6G7h8I9j0KlMn"
@@ -37,16 +41,32 @@ def _run_hook(hook: Path, cwd: Path) -> subprocess.CompletedProcess[str]:
 
 
 def test_hook_scans_staged_blob_not_clean_worktree(tmp_path):
-    hook = _repository(tmp_path)
-    target = tmp_path / "secret.py"
+    repo = tmp_path / "project with spaces"
+    repo.mkdir()
+    hook = _repository(repo)
+    target = repo / "secret.py"
     target.write_text(f"API_KEY = {FAKE_KEY!r}\n", encoding="utf-8")
-    subprocess.run(["git", "add", "secret.py"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "add", "secret.py"], cwd=repo, check=True)
     target.write_text("API_KEY = 'removed from working tree'\n", encoding="utf-8")
 
-    result = _run_hook(hook, tmp_path)
+    result = _run_hook(hook, repo)
 
     assert result.returncode == 1
     assert "COMMIT BLOCKED" in result.stderr
+    assert "openai: sk-****" in result.stderr
+    assert FAKE_KEY not in result.stdout + result.stderr
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows process creation flags")
+def test_windows_popup_uses_no_console_and_one_message_argument():
+    message = r"project with spaces\config.py: openai sk-****"
+    with patch("pre_commit_hook.subprocess.Popen") as launch:
+        pre_commit_hook._show_popup(message)
+
+    launch.assert_called_once_with(
+        [sys.executable, "-c", pre_commit_hook._POPUP_SCRIPT, message],
+        creationflags=subprocess.CREATE_NO_WINDOW,
+    )
 
 
 def test_hook_ignores_secret_only_in_unstaged_worktree(tmp_path):
